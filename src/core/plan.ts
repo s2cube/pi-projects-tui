@@ -9,7 +9,7 @@ export type PlanAction =
   | { kind: "remove-package"; entryId: string; source: string }
   | { kind: "add-mcp"; entryId: string; name: string; config: McpServer }
   | { kind: "remove-mcp"; entryId: string; name: string }
-  | { kind: "copy-asset"; entryId: string; files: string[] }
+  | { kind: "copy-asset"; entryId: string; assetDir: string; files: string[] }
   | { kind: "remove-asset"; entryId: string; files: string[] }
   | { kind: "merge-settings"; settings: ProjectSettings };
 
@@ -81,6 +81,7 @@ export function computePlan(
             actions.push({
               kind: "copy-asset",
               entryId: entry.id,
+              assetDir: entry.assetDir!,
               files: assetFiles(entry, paths),
             });
         } else if (owned) {
