@@ -21,7 +21,11 @@ export class ConfigError extends Error {
   }
 }
 
-function loadJsonFile<T>(file: string, schema: z.ZodType<T>, empty: T): T {
+function loadJsonFile<T>(
+  file: string,
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  empty: T,
+): T {
   if (!fs.existsSync(file)) return empty;
   let raw: unknown;
   try {
