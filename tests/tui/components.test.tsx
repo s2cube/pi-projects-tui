@@ -7,7 +7,7 @@ import { Review } from "../../src/tui/components/Review.js";
 import { StatusList } from "../../src/tui/components/StatusList.js";
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
-const DOWN = "[B";
+const DOWN = "\u001B[B";
 
 describe("Menu", () => {
   it("navigates with arrows and selects with enter", async () => {
