@@ -1,0 +1,716 @@
+import React, { useEffect, useRef, useState } from "react";
+import { Box, Text, useInput } from "ink";
+import fs from "node:fs";
+import path from "node:path";
+import type { Paths } from "../../core/paths.js";
+import type { PiInfo } from "../../core/pi-cli.js";
+import { seedCandidates, applySeed, slugForSource, guessCategories } from "../../core/seed.js";
+import {
+  findHarvestCandidates,
+  harvestCandidate,
+  type HarvestCandidate,
+} from "../../core/harvest.js";
+import {
+  loadCatalog,
+  saveCatalog,
+  upsertEntry,
+  removeEntry,
+  loadTemplates,
+  saveTemplates,
+  upsertTemplate,
+  removeTemplate,
+} from "../../core/store.js";
+import {
+  matchProjectToCatalog,
+  computePlan,
+  describeAction,
+  type PlanAction,
+} from "../../core/plan.js";
+import { applyPlan, type ApplyReport } from "../../core/apply.js";
+import { readProjectState } from "../../core/project.js";
+import { loadPrefs, savePrefs, globalDefaults } from "../../core/prefs.js";
+import { searchPiPackages, type NpmSearchResult } from "../../core/npm-search.js";
+import { McpFileSchema, PiSettingsSchema } from "../../core/schemas.js";
+import type { Catalog, CatalogEntry, ProjectSettings, Template, Templates } from "../../core/schemas.js";
+import { StepHeader, ReceiptLine, Gutter } from "../components/steps.js";
+import { InlineField } from "../components/InlineField.js";
+import { ConfirmLine } from "../components/ConfirmLine.js";
+import { PlanLines } from "../components/PlanLines.js";
+import { Picker, type PickerEntry } from "../components/Picker.js";
+import { Menu } from "../components/Menu.js";
+import { SettingsForm } from "./SettingsForm.js";
+
+function suggestId(relPath: string): string {
+  const base = path.basename(relPath).replace(/\.(ts|js|md|json)$/, "");
+  return (
+    base
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, "-")
+      .replace(/^[-.]+|[-.]+$/g, "") || "asset"
+  );
+}
+
+function slug(text: string): string {
+  return (
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, "-")
+      .replace(/^[-.]+|[-.]+$/g, "") || "asset"
+  );
+}
+
+type Step =
+  | { name: "import"; seeds: CatalogEntry[] }
+  | { name: "harvest"; candidates: HarvestCandidate[]; index: number; freshIds: string[] }
+  | { name: "harvest-name"; candidates: HarvestCandidate[]; index: number; freshIds: string[] }
+  | { name: "preset"; templates: Template[] }
+  | { name: "preset-delete"; templates: Template[]; id: string }
+  | { name: "picker"; checked: string[]; presetSettings?: ProjectSettings }
+  | { name: "addnew-menu"; checked: string[] }
+  | { name: "addnew-npm-query"; checked: string[] }
+  | { name: "addnew-npm-results"; checked: string[]; results: NpmSearchResult[] }
+  | { name: "addnew-manual"; checked: string[] }
+  | { name: "defaults"; checked: string[]; presetSettings?: ProjectSettings }
+  | { name: "defaults-edit"; checked: string[]; presetSettings?: ProjectSettings }
+  | { name: "review"; checked: string[]; settings: ProjectSettings; plan: PlanAction[] }
+  | {
+      name: "review-save-name";
+      checked: string[];
+      settings: ProjectSettings;
+      plan: PlanAction[];
+    }
+  | { name: "applying"; plan: PlanAction[] }
+  | { name: "receipt"; reports: ApplyReport[] }
+  | { name: "nothing" }
+  | { name: "aborted" };
+
+/** Renders children, then exits the app on the next tick so the final frame stays visible. */
+function ExitSoon({ children, onExit }: { children: React.ReactNode; onExit: () => void }) {
+  useEffect(() => {
+    const t = setTimeout(onExit, 50);
+    return () => clearTimeout(t);
+  }, [onExit]);
+  return <Box flexDirection="column">{children}</Box>;
+}
+
+function loadGlobalPackageSources(paths: Paths): Set<string> {
+  try {
+    if (!fs.existsSync(paths.globalSettingsFile)) return new Set();
+    const raw = JSON.parse(fs.readFileSync(paths.globalSettingsFile, "utf8"));
+    const parsed = PiSettingsSchema.safeParse(raw);
+    if (!parsed.success) return new Set();
+    return new Set(parsed.data.packages.map((p) => (typeof p === "string" ? p : p.source)));
+  } catch {
+    return new Set();
+  }
+}
+
+function loadGlobalMcpKeys(paths: Paths): Set<string> {
+  try {
+    if (!fs.existsSync(paths.globalMcpFile)) return new Set();
+    const raw = JSON.parse(fs.readFileSync(paths.globalMcpFile, "utf8"));
+    const parsed = McpFileSchema.safeParse(raw);
+    if (!parsed.success) return new Set();
+    return new Set(Object.keys(parsed.data.mcpServers).map((k) => k.toLowerCase()));
+  } catch {
+    return new Set();
+  }
+}
+
+function hasGlobalPackages(paths: Paths): boolean {
+  try {
+    if (!fs.existsSync(paths.globalSettingsFile)) return false;
+    const raw = JSON.parse(fs.readFileSync(paths.globalSettingsFile, "utf8"));
+    const parsed = PiSettingsSchema.safeParse(raw);
+    return !!parsed.success && parsed.data.packages.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function backupsEmpty(paths: Paths): boolean {
+  try {
+    if (!fs.existsSync(paths.backupsDir)) return true;
+    return fs.readdirSync(paths.backupsDir).length === 0;
+  } catch {
+    return true;
+  }
+}
+
+function Receipt({
+  reports,
+  projectDir,
+  paths,
+  onExit,
+}: {
+  reports: ApplyReport[];
+  projectDir: string;
+  paths: Paths;
+  onExit: (code: number) => void;
+}) {
+  const failed = reports.some((r) => r.status === "failed");
+  const [showTip, setShowTip] = useState(
+    () => !failed && !loadPrefs(paths).migrateHintDismissed && backupsEmpty(paths) && hasGlobalPackages(paths),
+  );
+
+  useInput((input) => {
+    if (input === "x" && showTip) {
+      savePrefs(paths, { ...loadPrefs(paths), migrateHintDismissed: true });
+      setShowTip(false);
+      return;
+    }
+    onExit(failed ? 1 : 0);
+  });
+
+  useEffect(() => {
+    const t = setTimeout(() => onExit(failed ? 1 : 0), 50);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <Box flexDirection="column">
+      <StepHeader title="receipt" />
+      {reports.map((r, i) => (
+        <ReceiptLine key={i} status={r.status} label={describeAction(r.action)} message={r.message} />
+      ))}
+      <Text>
+        {failed
+          ? "Some steps failed — re-run to retry."
+          : `${projectDir} ready — run \`pi\` inside it.`}
+      </Text>
+      {showTip ? (
+        <Gutter>
+          <Text dimColor>
+            Tip: you still have packages in your global pi config — run{" "}
+            <Text bold>pipro migrate</Text> to move them into your collection. (x dismiss)
+          </Text>
+        </Gutter>
+      ) : null}
+    </Box>
+  );
+}
+
+export function Flow({
+  projectDir,
+  paths,
+  pi,
+  env,
+  onExit,
+}: {
+  projectDir: string;
+  paths: Paths;
+  pi: PiInfo;
+  env?: Record<string, string>;
+  onExit: (code: number) => void;
+}) {
+  const [catalog, setCatalog] = useState<Catalog>(() => loadCatalog(paths));
+  const [templates, setTemplates] = useState<Templates>(() => loadTemplates(paths));
+  const [outputLines, setOutputLines] = useState<string[]>([]);
+  const checkedRef = useRef<string[]>([]);
+
+  function goToPicker(checked: string[], presetSettings?: ProjectSettings) {
+    checkedRef.current = checked;
+    setStep({ name: "picker", checked, presetSettings });
+  }
+
+  function nextAfterHarvest(cat: Catalog, freshIds: string[]): Step {
+    const state = readProjectState(projectDir);
+    const match = matchProjectToCatalog(cat, state);
+    if (templates.templates.length > 0 && match.checkedIds.length === 0) {
+      return { name: "preset", templates: templates.templates };
+    }
+    const checked = [...new Set([...match.checkedIds, ...freshIds])];
+    checkedRef.current = checked;
+    return { name: "picker", checked };
+  }
+
+  function nextAfterImport(cat: Catalog): Step {
+    const candidates = findHarvestCandidates(projectDir);
+    if (candidates.length > 0) return { name: "harvest", candidates, index: 0, freshIds: [] };
+    return nextAfterHarvest(cat, []);
+  }
+
+  function afterHarvestCandidate(
+    candidates: HarvestCandidate[],
+    index: number,
+    freshIds: string[],
+    cat: Catalog,
+  ) {
+    const nextIndex = index + 1;
+    if (nextIndex < candidates.length) {
+      setStep({ name: "harvest", candidates, index: nextIndex, freshIds });
+    } else {
+      setStep(nextAfterHarvest(cat, freshIds));
+    }
+  }
+
+  function goToReview(checked: string[], settings: ProjectSettings) {
+    const state = readProjectState(projectDir);
+    const plan = computePlan(catalog, state, { entryIds: checked, settings }, paths);
+    if (plan.length === 0) {
+      setStep({ name: "nothing" });
+      return;
+    }
+    setStep({ name: "review", checked, settings, plan });
+  }
+
+  const [step, setStep] = useState<Step>(() => {
+    if (!fs.existsSync(paths.catalogFile)) {
+      return { name: "import", seeds: seedCandidates(paths, catalog) };
+    }
+    return nextAfterImport(catalog);
+  });
+
+  useEffect(() => {
+    if (step.name !== "applying") return;
+    let cancelled = false;
+    (async () => {
+      const reports = await applyPlan({
+        projectDir,
+        plan: step.plan,
+        paths,
+        pi,
+        env,
+        onOutput: (line) => setOutputLines((prev) => [...prev.slice(-9), line]),
+      });
+      if (!cancelled) setStep({ name: "receipt", reports });
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step.name === "applying" ? step : null]);
+
+  const globalPackageSources = loadGlobalPackageSources(paths);
+  const globalMcpKeys = loadGlobalMcpKeys(paths);
+  const pickerItems: PickerEntry[] = catalog.entries.map((e) => ({
+    id: e.id,
+    name: e.name,
+    description: e.description,
+    categories: e.categories,
+    favourite: e.favourite,
+    kind: e.type,
+    tag:
+      e.type === "package" && e.source && globalPackageSources.has(e.source)
+        ? "global"
+        : e.type === "mcp" && globalMcpKeys.has(e.id.toLowerCase())
+          ? "global"
+          : e.type === "asset"
+            ? "yours"
+            : undefined,
+  }));
+
+  switch (step.name) {
+    case "import": {
+      const seeds = step.seeds;
+      return (
+        <Box flexDirection="column">
+          <StepHeader title="import" />
+          <Gutter>
+            <Text>
+              Found {seeds.length} item{seeds.length === 1 ? "" : "s"} in your global pi config.
+            </Text>
+          </Gutter>
+          {seeds.map((s) => (
+            <Gutter key={s.id}>
+              <Text dimColor>
+                {s.name} ({s.type})
+              </Text>
+            </Gutter>
+          ))}
+          <ConfirmLine
+            label={`Import ${seeds.length} item${seeds.length === 1 ? "" : "s"} into your collection?`}
+            onYes={() => {
+              const next = applySeed(paths, catalog, seeds);
+              setCatalog(next);
+              setStep(nextAfterImport(next));
+            }}
+            onNo={() => {
+              saveCatalog(paths, { entries: [] });
+              setCatalog({ entries: [] });
+              setStep(nextAfterImport({ entries: [] }));
+            }}
+          />
+        </Box>
+      );
+    }
+
+    case "harvest": {
+      const candidate = step.candidates[step.index];
+      return (
+        <Box flexDirection="column">
+          <StepHeader title="harvest" />
+          <ConfirmLine
+            label={`You created ${candidate.relPath} here. Save it to your collection?`}
+            onYes={() =>
+              setStep({
+                name: "harvest-name",
+                candidates: step.candidates,
+                index: step.index,
+                freshIds: step.freshIds,
+              })
+            }
+            onNo={() =>
+              afterHarvestCandidate(step.candidates, step.index, step.freshIds, catalog)
+            }
+          />
+        </Box>
+      );
+    }
+
+    case "harvest-name": {
+      const candidate = step.candidates[step.index];
+      return (
+        <Box flexDirection="column">
+          <StepHeader title="harvest" />
+          <InlineField
+            label="name"
+            initial={suggestId(candidate.relPath)}
+            onSubmit={(value) => {
+              const name = value.trim() || suggestId(candidate.relPath);
+              const id = slug(name);
+              const { catalog: next, entry } = harvestCandidate(
+                projectDir,
+                candidate,
+                { id, name, description: "", categories: [candidate.resourceDir], favourite: false },
+                paths,
+                catalog,
+              );
+              saveCatalog(paths, next);
+              setCatalog(next);
+              afterHarvestCandidate(
+                step.candidates,
+                step.index,
+                [...step.freshIds, entry.id],
+                next,
+              );
+            }}
+            onCancel={() =>
+              afterHarvestCandidate(step.candidates, step.index, step.freshIds, catalog)
+            }
+          />
+        </Box>
+      );
+    }
+
+    case "preset": {
+      const items = [
+        { id: "__fresh__", label: "fresh pick", description: "pick everything by hand" },
+        ...step.templates.map((t) => ({
+          id: t.id,
+          label: t.name,
+          description: t.description || `${t.entries.length} entries`,
+        })),
+      ];
+      return (
+        <Menu
+          title="Start from a preset?"
+          items={items}
+          onSelect={(id) => {
+            if (id === "__fresh__") {
+              const state = readProjectState(projectDir);
+              const match = matchProjectToCatalog(catalog, state);
+              goToPicker(match.checkedIds);
+              return;
+            }
+            const preset = step.templates.find((t) => t.id === id)!;
+            goToPicker(preset.entries, preset.settings);
+          }}
+          onCancel={() => setStep({ name: "aborted" })}
+          onDelete={(id) => setStep({ name: "preset-delete", templates: step.templates, id })}
+        />
+      );
+    }
+
+    case "preset-delete": {
+      const t = step.templates.find((x) => x.id === step.id);
+      return (
+        <ConfirmLine
+          label={`Delete preset "${t?.name ?? step.id}"?`}
+          onYes={() => {
+            const nextTemplates = removeTemplate(templates, step.id);
+            saveTemplates(paths, nextTemplates);
+            setTemplates(nextTemplates);
+            setStep({ name: "preset", templates: nextTemplates.templates });
+          }}
+          onNo={() => setStep({ name: "preset", templates: step.templates })}
+        />
+      );
+    }
+
+    case "picker": {
+      return (
+        <Picker
+          title=""
+          items={pickerItems}
+          initialChecked={step.checked}
+          onChange={(ids) => (checkedRef.current = ids)}
+          onSubmit={(ids) =>
+            setStep({ name: "defaults", checked: ids, presetSettings: step.presetSettings })
+          }
+          onCancel={() => setStep({ name: "aborted" })}
+          onToggleFavourite={(id) => {
+            const entry = catalog.entries.find((e) => e.id === id);
+            if (!entry) return;
+            const next = upsertEntry(catalog, { ...entry, favourite: !entry.favourite });
+            saveCatalog(paths, next);
+            setCatalog(next);
+          }}
+          onEditEntry={(id, v) => {
+            const entry = catalog.entries.find((e) => e.id === id);
+            if (!entry) return;
+            const next = upsertEntry(catalog, { ...entry, name: v.name, description: v.description });
+            saveCatalog(paths, next);
+            setCatalog(next);
+          }}
+          onRemoveEntry={(id) => {
+            const next = removeEntry(catalog, id);
+            saveCatalog(paths, next);
+            setCatalog(next);
+          }}
+          onAddNew={() => setStep({ name: "addnew-menu", checked: checkedRef.current })}
+        />
+      );
+    }
+
+    case "addnew-menu": {
+      return (
+        <Menu
+          title="Add something new"
+          items={[
+            { id: "npm", label: "search npm" },
+            { id: "manual", label: "manual MCP server" },
+            { id: "__back__", label: "back" },
+          ]}
+          onSelect={(id) => {
+            if (id === "npm") setStep({ name: "addnew-npm-query", checked: step.checked });
+            else if (id === "manual") setStep({ name: "addnew-manual", checked: step.checked });
+            else goToPicker(step.checked);
+          }}
+          onCancel={() => goToPicker(step.checked)}
+        />
+      );
+    }
+
+    case "addnew-npm-query": {
+      return (
+        <InlineField
+          label="search npm"
+          onSubmit={async (q) => {
+            try {
+              const results = await searchPiPackages(q);
+              setStep({ name: "addnew-npm-results", checked: step.checked, results });
+            } catch {
+              setStep({ name: "addnew-menu", checked: step.checked });
+            }
+          }}
+          onCancel={() => goToPicker(step.checked)}
+        />
+      );
+    }
+
+    case "addnew-npm-results": {
+      return (
+        <Menu
+          title="Results"
+          items={step.results.map((r) => ({ id: r.name, label: r.name, description: r.description }))}
+          onSelect={(name) => {
+            const pkg = step.results.find((r) => r.name === name);
+            if (!pkg) return goToPicker(step.checked);
+            const id = slugForSource(`npm:${pkg.name}`);
+            const entry: CatalogEntry = {
+              id,
+              type: "package",
+              name: pkg.name,
+              description: pkg.description,
+              categories: guessCategories(pkg.name),
+              favourite: false,
+              source: `npm:${pkg.name}`,
+            };
+            const next = upsertEntry(catalog, entry);
+            saveCatalog(paths, next);
+            setCatalog(next);
+            goToPicker([...new Set([...step.checked, id])]);
+          }}
+          onCancel={() => setStep({ name: "addnew-menu", checked: step.checked })}
+        />
+      );
+    }
+
+    case "addnew-manual": {
+      return (
+        <InlineField
+          label="mcpServers JSON, or '<key> <command> [args…]'"
+          onSubmit={(value) => {
+            const trimmed = value.trim();
+            if (!trimmed) return goToPicker(step.checked);
+            try {
+              let next = catalog;
+              const newIds: string[] = [];
+              if (trimmed.startsWith("{")) {
+                const parsed = McpFileSchema.parse(JSON.parse(trimmed));
+                for (const [key, config] of Object.entries(parsed.mcpServers)) {
+                  const id = key.toLowerCase();
+                  next = upsertEntry(next, {
+                    id,
+                    type: "mcp",
+                    name: key,
+                    description: "",
+                    categories: guessCategories(key),
+                    favourite: false,
+                    mcp: config,
+                  });
+                  newIds.push(id);
+                }
+              } else {
+                const [key, command, ...args] = trimmed.split(/\s+/);
+                const id = key.toLowerCase();
+                next = upsertEntry(next, {
+                  id,
+                  type: "mcp",
+                  name: key,
+                  description: "",
+                  categories: guessCategories(key),
+                  favourite: false,
+                  mcp: { command, args },
+                });
+                newIds.push(id);
+              }
+              saveCatalog(paths, next);
+              setCatalog(next);
+              goToPicker([...new Set([...step.checked, ...newIds])]);
+            } catch {
+              goToPicker(step.checked);
+            }
+          }}
+          onCancel={() => goToPicker(step.checked)}
+        />
+      );
+    }
+
+    case "defaults": {
+      const gd = globalDefaults(paths);
+      const has = gd.defaultProvider || gd.defaultModel || gd.defaultThinkingLevel;
+      const label = has
+        ? `Model defaults · keep global (${gd.defaultProvider ?? "-"} / ${gd.defaultModel ?? "-"} / ${gd.defaultThinkingLevel ?? "-"})`
+        : "Model defaults · keep global (none set)";
+      const openEdit = () =>
+        setStep({ name: "defaults-edit", checked: step.checked, presetSettings: step.presetSettings });
+      return (
+        <ConfirmLine
+          label={label}
+          yesHint="enter keep"
+          noHint="e edit"
+          onYes={() => goToReview(step.checked, {})}
+          onNo={openEdit}
+          extraKeys={{ e: openEdit }}
+        />
+      );
+    }
+
+    case "defaults-edit": {
+      return (
+        <SettingsForm
+          initial={step.presetSettings ?? {}}
+          onDone={(settings) => goToReview(step.checked, settings)}
+          onCancel={() =>
+            setStep({ name: "defaults", checked: step.checked, presetSettings: step.presetSettings })
+          }
+        />
+      );
+    }
+
+    case "review": {
+      const addKinds = new Set(["install-package", "add-mcp", "copy-asset", "merge-settings"]);
+      const adds = step.plan.filter((a) => addKinds.has(a.kind)).map(describeAction);
+      const removes = step.plan.filter((a) => !addKinds.has(a.kind)).map(describeAction);
+      const state = readProjectState(projectDir);
+      const match = matchProjectToCatalog(catalog, state);
+      const notes =
+        match.unmanaged.packages.length > 0 || match.unmanaged.mcpKeys.length > 0
+          ? ["unrecognized files are never touched"]
+          : [];
+      return (
+        <Box flexDirection="column">
+          <StepHeader title="review" />
+          <PlanLines adds={adds} removes={removes} notes={notes} />
+          <ConfirmLine
+            label="Apply these changes?"
+            extraKeys={{
+              s: () =>
+                setStep({
+                  name: "review-save-name",
+                  checked: step.checked,
+                  settings: step.settings,
+                  plan: step.plan,
+                }),
+            }}
+            onYes={() => setStep({ name: "applying", plan: step.plan })}
+            onNo={() => setStep({ name: "aborted" })}
+          />
+        </Box>
+      );
+    }
+
+    case "review-save-name": {
+      return (
+        <InlineField
+          label="preset name"
+          onSubmit={(name) => {
+            const trimmed = name.trim();
+            if (trimmed) {
+              const id = slug(trimmed);
+              const nextTemplates = upsertTemplate(templates, {
+                id,
+                name: trimmed,
+                description: "",
+                entries: step.checked,
+                settings: Object.keys(step.settings).length > 0 ? step.settings : undefined,
+              });
+              saveTemplates(paths, nextTemplates);
+              setTemplates(nextTemplates);
+            }
+            setStep({ name: "review", checked: step.checked, settings: step.settings, plan: step.plan });
+          }}
+          onCancel={() =>
+            setStep({ name: "review", checked: step.checked, settings: step.settings, plan: step.plan })
+          }
+        />
+      );
+    }
+
+    case "applying": {
+      return (
+        <Box flexDirection="column">
+          <StepHeader title="applying" />
+          {outputLines.map((line, i) => (
+            <Gutter key={i}>
+              <Text dimColor>{line}</Text>
+            </Gutter>
+          ))}
+        </Box>
+      );
+    }
+
+    case "receipt": {
+      return <Receipt reports={step.reports} projectDir={projectDir} paths={paths} onExit={onExit} />;
+    }
+
+    case "nothing": {
+      return (
+        <ExitSoon onExit={() => onExit(0)}>
+          <Text>Nothing to change.</Text>
+        </ExitSoon>
+      );
+    }
+
+    case "aborted": {
+      return (
+        <ExitSoon onExit={() => onExit(0)}>
+          <Text>Cancelled — nothing changed.</Text>
+        </ExitSoon>
+      );
+    }
+  }
+}
