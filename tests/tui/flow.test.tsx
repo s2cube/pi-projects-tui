@@ -54,6 +54,63 @@ describe("Flow", () => {
     expect(exitCode).toBeNull();
   });
 
+  it("esc at the import step aborts without writing a catalog", async () => {
+    writeJson(ctx.paths.globalSettingsFile, { packages: ["npm:alpha"] });
+    let exitCode: number | null = null;
+    const { lastFrame, stdin } = render(
+      <Flow
+        projectDir={ctx.projectDir}
+        paths={ctx.paths}
+        pi={piInfo()}
+        env={fake.env}
+        onExit={(c) => (exitCode = c)}
+      />,
+    );
+    await tick();
+    expect(fs.existsSync(ctx.paths.catalogFile)).toBe(false);
+    stdin.write("\u001B"); // esc must abort, not decline-and-continue
+    await waitFor(() => exitCode !== null);
+    expect(lastFrame()).toContain("Cancelled — nothing changed.");
+    expect(exitCode).toBe(0);
+    expect(fs.existsSync(ctx.paths.catalogFile)).toBe(false);
+  });
+
+  it("keeps freshly-harvested ids checked when a preset is chosen at the preset step", async () => {
+    saveCatalog(ctx.paths, fixtureCatalog(ctx.paths));
+    saveTemplates(ctx.paths, {
+      templates: [{ id: "work", name: "work", description: "", entries: ["alpha"] }],
+    });
+    const extDir = path.join(ctx.projectDir, ".pi", "extensions");
+    fs.mkdirSync(extDir, { recursive: true });
+    fs.writeFileSync(path.join(extDir, "coolthing.ts"), "export {}\n");
+
+    const { lastFrame, stdin } = render(
+      <Flow
+        projectDir={ctx.projectDir}
+        paths={ctx.paths}
+        pi={piInfo()}
+        env={fake.env}
+        onExit={() => {}}
+      />,
+    );
+    await tick();
+    expect(lastFrame()).toContain("extensions/coolthing.ts");
+    stdin.write("y"); // offer to save the harvested file
+    await tick();
+    stdin.write("\r"); // accept suggested name "coolthing"
+    await tick();
+    // harvest done -> preset step (templates exist, no existing project state checked)
+    expect(lastFrame()).toContain("work");
+    stdin.write(DOWN); // fresh pick -> work
+    await tick();
+    stdin.write("\r"); // select preset "work"
+    await tick();
+    // picker should show both the preset entry (alpha) and the freshly harvested id (coolthing) checked
+    expect((lastFrame()!.match(/\[x\]/g) ?? []).length).toBe(2);
+    expect(lastFrame()).toContain("alpha");
+    expect(lastFrame()).toContain("coolthing");
+  });
+
   it("walks the full happy path: pick a package + mcp, keep defaults, apply, exit 0", async () => {
     saveCatalog(ctx.paths, fixtureCatalog(ctx.paths));
     let exitCode: number | null = null;

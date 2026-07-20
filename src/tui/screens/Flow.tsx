@@ -63,8 +63,8 @@ type Step =
   | { name: "import"; seeds: CatalogEntry[] }
   | { name: "harvest"; candidates: HarvestCandidate[]; index: number; freshIds: string[] }
   | { name: "harvest-name"; candidates: HarvestCandidate[]; index: number; freshIds: string[] }
-  | { name: "preset"; templates: Template[] }
-  | { name: "preset-delete"; templates: Template[]; id: string }
+  | { name: "preset"; templates: Template[]; freshIds: string[] }
+  | { name: "preset-delete"; templates: Template[]; id: string; freshIds: string[] }
   | { name: "picker"; checked: string[]; presetSettings?: ProjectSettings }
   | { name: "addnew-menu"; checked: string[] }
   | { name: "addnew-npm-query"; checked: string[] }
@@ -218,7 +218,7 @@ export function Flow({
     const state = readProjectState(projectDir);
     const match = matchProjectToCatalog(cat, state);
     if (templates.templates.length > 0 && match.checkedIds.length === 0) {
-      return { name: "preset", templates: templates.templates };
+      return { name: "preset", templates: templates.templates, freshIds };
     }
     const checked = [...new Set([...match.checkedIds, ...freshIds])];
     checkedRef.current = checked;
@@ -331,6 +331,7 @@ export function Flow({
               setCatalog({ entries: [] });
               setStep(nextAfterImport({ entries: [] }));
             }}
+            onEscape={() => setStep({ name: "aborted" })}
           />
         </Box>
       );
@@ -411,14 +412,16 @@ export function Flow({
             if (id === "__fresh__") {
               const state = readProjectState(projectDir);
               const match = matchProjectToCatalog(catalog, state);
-              goToPicker(match.checkedIds);
+              goToPicker([...new Set([...match.checkedIds, ...step.freshIds])]);
               return;
             }
             const preset = step.templates.find((t) => t.id === id)!;
-            goToPicker(preset.entries, preset.settings);
+            goToPicker([...new Set([...preset.entries, ...step.freshIds])], preset.settings);
           }}
           onCancel={() => setStep({ name: "aborted" })}
-          onDelete={(id) => setStep({ name: "preset-delete", templates: step.templates, id })}
+          onDelete={(id) =>
+            setStep({ name: "preset-delete", templates: step.templates, id, freshIds: step.freshIds })
+          }
         />
       );
     }
@@ -432,9 +435,9 @@ export function Flow({
             const nextTemplates = removeTemplate(templates, step.id);
             saveTemplates(paths, nextTemplates);
             setTemplates(nextTemplates);
-            setStep({ name: "preset", templates: nextTemplates.templates });
+            setStep({ name: "preset", templates: nextTemplates.templates, freshIds: step.freshIds });
           }}
-          onNo={() => setStep({ name: "preset", templates: step.templates })}
+          onNo={() => setStep({ name: "preset", templates: step.templates, freshIds: step.freshIds })}
         />
       );
     }
