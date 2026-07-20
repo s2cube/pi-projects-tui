@@ -28,6 +28,7 @@ export function SettingsForm({
       {error ? <Text color="red">{error}</Text> : null}
       {step === "provider" ? (
         <TextField
+          key="provider"
           label="Default provider"
           initial={initial.defaultProvider ?? ""}
           placeholder="e.g. openai-codex"
@@ -39,6 +40,7 @@ export function SettingsForm({
         />
       ) : step === "model" ? (
         <TextField
+          key="model"
           label="Default model"
           initial={initial.defaultModel ?? ""}
           placeholder="e.g. gpt-5.6-sol"
@@ -50,6 +52,7 @@ export function SettingsForm({
         />
       ) : (
         <TextField
+          key="thinking"
           label={`Thinking level (${THINKING_LEVELS.join("/")})`}
           initial={initial.defaultThinkingLevel ?? ""}
           onCancel={onCancel}
