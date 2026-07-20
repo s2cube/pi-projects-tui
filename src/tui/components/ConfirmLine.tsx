@@ -9,6 +9,7 @@ export function ConfirmLine({
   yesHint,
   noHint,
   extraKeys,
+  hint,
 }: {
   label: string;
   onYes: () => void;
@@ -18,6 +19,8 @@ export function ConfirmLine({
   yesHint?: string;
   noHint?: string;
   extraKeys?: Record<string, () => void>;
+  /** Optional dim hint text rendered after the yes/no words (e.g. extra key bindings). */
+  hint?: string;
 }) {
   useInput((input, key) => {
     if (input === "y" || key.return) onYes();
@@ -31,6 +34,7 @@ export function ConfirmLine({
       <Text>◆  {label}  </Text>
       <Text dimColor>
         {yesHint || "yes"} {noHint || "no"}
+        {hint ? `  ·  ${hint}` : ""}
       </Text>
     </Box>
   );

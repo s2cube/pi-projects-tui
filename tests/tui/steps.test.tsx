@@ -192,6 +192,21 @@ describe("ConfirmLine", () => {
     expect(frame).toContain("Y");
     expect(frame).toContain("n");
   });
+
+  it("renders an optional dim hint after the yes/no words for surfacing extra keys", async () => {
+    const { lastFrame } = render(
+      <ConfirmLine
+        label="Apply these changes?"
+        onYes={() => {}}
+        onNo={() => {}}
+        hint="y apply · s save as preset · n cancel"
+      />,
+    );
+    await tick();
+    const frame = lastFrame()!;
+    expect(frame).toContain("yes no");
+    expect(frame).toContain("y apply · s save as preset · n cancel");
+  });
 });
 
 describe("PlanLines", () => {

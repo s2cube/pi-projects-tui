@@ -152,8 +152,16 @@ export function Picker({
       const row = rows[cursorRow];
       if (row?.kind === "add-new") onAddNew?.();
       else onSubmit([...checked]);
-    } else if (key.escape) onCancel?.();
-    else if (input === "f") {
+    } else if (key.escape) {
+      // A non-empty applied filter is cleared by the first esc; only a second
+      // esc (with no filter left) cancels the picker.
+      if (filter) {
+        setFilter("");
+        setCursor(0);
+      } else {
+        onCancel?.();
+      }
+    } else if (input === "f") {
       const row = rows[cursorRow];
       if (row?.item) onToggleFavourite?.(row.item.id);
     } else if (input === "e") {
@@ -267,7 +275,11 @@ export function Picker({
           hints={
             mode === "filter"
               ? ["enter apply", "esc clear"]
-              : ["space toggle", "f fav", "e edit", "d remove", "/ filter", "enter confirm"]
+              : mode === "edit"
+                ? ["enter next", "esc cancel"]
+                : mode === "confirm-remove"
+                  ? ["y remove", "n keep"]
+                  : ["space toggle", "f fav", "e edit", "d remove", "/ filter", "enter confirm"]
           }
         />
       </Box>

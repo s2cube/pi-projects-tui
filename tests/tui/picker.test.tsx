@@ -314,4 +314,52 @@ describe("Picker", () => {
     await tick();
     expect(cancelled).toBe(true);
   });
+
+  it("esc in list mode with a non-empty applied filter clears it first; a second esc then cancels", async () => {
+    let cancelled = false;
+    const { lastFrame, stdin } = render(
+      <Picker title="t" items={items} onSubmit={() => {}} onCancel={() => (cancelled = true)} />,
+    );
+    await tick();
+    stdin.write("/");
+    await tick();
+    stdin.write("ban");
+    await tick();
+    stdin.write("\r"); // apply the filter, back to list mode with "ban" still applied
+    await tick();
+    expect(lastFrame()).not.toContain("Apple");
+    stdin.write(ESC); // list mode, filter still applied -> clears the filter, doesn't cancel
+    await tick();
+    expect(cancelled).toBe(false);
+    expect(lastFrame()).toContain("Apple");
+    stdin.write(ESC); // filter now empty -> cancels
+    await tick();
+    expect(cancelled).toBe(true);
+  });
+
+  it("shows edit-mode hints ('enter next · esc cancel') instead of the list-mode hints", async () => {
+    const { lastFrame, stdin } = render(<Picker title="t" items={items} onSubmit={() => {}} />);
+    await tick();
+    stdin.write(DOWN); // move to Apple
+    await tick();
+    stdin.write("e");
+    await tick();
+    const frame = lastFrame()!;
+    expect(frame).toContain("enter next");
+    expect(frame).toContain("esc cancel");
+    expect(frame).not.toContain("space toggle");
+  });
+
+  it("shows confirm-remove hints ('y remove · n keep') instead of the list-mode hints", async () => {
+    const { lastFrame, stdin } = render(<Picker title="t" items={items} onSubmit={() => {}} />);
+    await tick();
+    stdin.write(DOWN); // move to Apple
+    await tick();
+    stdin.write("d");
+    await tick();
+    const frame = lastFrame()!;
+    expect(frame).toContain("y remove");
+    expect(frame).toContain("n keep");
+    expect(frame).not.toContain("space toggle");
+  });
 });

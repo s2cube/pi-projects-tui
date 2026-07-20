@@ -23,6 +23,7 @@ export function Menu({
   const [index, setIndex] = useState(0);
 
   useInput((input, key) => {
+    if (items.length === 0) return; // nothing to navigate or select — defensive no-op
     if (key.upArrow) setIndex((i) => (i - 1 + items.length) % items.length);
     else if (key.downArrow) setIndex((i) => (i + 1) % items.length);
     else if (key.return) onSelect(items[index].id);
