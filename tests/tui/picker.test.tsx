@@ -86,16 +86,46 @@ describe("Picker", () => {
     expect(result).toEqual(["a"]);
   });
 
-  it("narrows results via type-to-filter", async () => {
+  it("narrows results via / filter mode", async () => {
     const { lastFrame, stdin } = render(
       <Picker title="t" items={items} onSubmit={() => {}} />,
     );
     await tick();
+    stdin.write("/");
+    await tick();
     stdin.write("ban");
+    await tick();
+    stdin.write("\r"); // accept filter, back to list mode
     await tick();
     const frame = lastFrame()!;
     expect(frame).toContain("Banana");
     expect(frame).not.toContain("Apple");
+  });
+
+  it("in filter mode, typing 'def' filters instead of triggering d/e/f commands", async () => {
+    let removed = "";
+    let edited = "";
+    let toggled = "";
+    const { lastFrame, stdin } = render(
+      <Picker
+        title="t"
+        items={items}
+        onSubmit={() => {}}
+        onRemoveEntry={(id) => (removed = id)}
+        onEditEntry={(id) => (edited = id)}
+        onToggleFavourite={(id) => (toggled = id)}
+      />,
+    );
+    await tick();
+    stdin.write("/");
+    await tick();
+    stdin.write("def");
+    await tick();
+    const frame = lastFrame()!;
+    expect(frame).toContain("filter: def");
+    expect(removed).toBe("");
+    expect(edited).toBe("");
+    expect(toggled).toBe("");
   });
 
   it("'f' fires onToggleFavourite with the highlighted id", async () => {
@@ -260,7 +290,7 @@ describe("Picker", () => {
     expect(frame).toContain("Banana");
   });
 
-  it("esc clears filter first, then calls onCancel", async () => {
+  it("esc in filter mode clears the filter and returns to list; esc in list mode calls onCancel", async () => {
     let cancelled = false;
     const { lastFrame, stdin } = render(
       <Picker
@@ -270,6 +300,8 @@ describe("Picker", () => {
         onCancel={() => (cancelled = true)}
       />,
     );
+    await tick();
+    stdin.write("/");
     await tick();
     stdin.write("ban");
     await tick();

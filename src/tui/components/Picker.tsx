@@ -76,7 +76,7 @@ export function Picker({
   const [cursor, setCursor] = useState(0);
   const [filter, setFilter] = useState("");
 
-  const [mode, setMode] = useState<"list" | "edit" | "confirm-remove">("list");
+  const [mode, setMode] = useState<"list" | "filter" | "edit" | "confirm-remove">("list");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editStep, setEditStep] = useState<"name" | "description">("name");
   const [editDraftName, setEditDraftName] = useState("");
@@ -121,8 +121,23 @@ export function Picker({
       return;
     }
 
+    if (mode === "filter") {
+      if (key.return) setMode("list");
+      else if (key.escape) {
+        setFilter("");
+        setCursor(0);
+        setMode("list");
+      } else if (key.backspace || key.delete) setFilter((f) => f.slice(0, -1));
+      else if (input && !key.ctrl && !key.meta) {
+        setFilter((f) => f + input);
+        setCursor(0);
+      }
+      return;
+    }
+
     if (key.upArrow) setCursor((c) => Math.max(0, c - 1));
     else if (key.downArrow) setCursor((c) => Math.min(itemIndices.length - 1, c + 1));
+    else if (input === "/") setMode("filter");
     else if (input === " ") {
       const row = rows[cursorRow];
       if (row?.kind === "add-new") onAddNew?.();
@@ -137,12 +152,8 @@ export function Picker({
       const row = rows[cursorRow];
       if (row?.kind === "add-new") onAddNew?.();
       else onSubmit([...checked]);
-    } else if (key.escape) {
-      if (filter) {
-        setFilter("");
-        setCursor(0);
-      } else onCancel?.();
-    } else if (input === "f") {
+    } else if (key.escape) onCancel?.();
+    else if (input === "f") {
       const row = rows[cursorRow];
       if (row?.item) onToggleFavourite?.(row.item.id);
     } else if (input === "e") {
@@ -159,10 +170,6 @@ export function Picker({
         setRemovingId(row.item.id);
         setMode("confirm-remove");
       }
-    } else if (key.backspace || key.delete) setFilter((f) => f.slice(0, -1));
-    else if (input && !key.ctrl && !key.meta) {
-      setFilter((f) => f + input);
-      setCursor(0);
     }
   });
 
@@ -173,7 +180,7 @@ export function Picker({
           <Text bold>{title}</Text>
         </Box>
       ) : null}
-      {filter ? (
+      {mode === "filter" || filter ? (
         <Text>
           filter: <Text color="yellow">{filter}</Text>
         </Text>
@@ -257,7 +264,11 @@ export function Picker({
       ) : null}
       <Box marginTop={1}>
         <FooterHints
-          hints={["space toggle", "f fav", "e edit", "d remove", "type to filter", "enter confirm"]}
+          hints={
+            mode === "filter"
+              ? ["enter apply", "esc clear"]
+              : ["space toggle", "f fav", "e edit", "d remove", "/ filter", "enter confirm"]
+          }
         />
       </Box>
     </Box>
