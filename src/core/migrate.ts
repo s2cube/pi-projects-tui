@@ -271,16 +271,19 @@ export async function applyMigration(opts: ApplyMigrationOptions): Promise<Migra
   let catalog = opts.catalog;
   for (const entry of preview.newEntries) catalog = upsertEntry(catalog, entry);
   saveCatalog(paths, catalog);
-  const existing = opts.templates.templates.find((t) => t.id === preview.template.id);
-  const merged: Template = existing
-    ? {
-        ...preview.template,
-        entries: [...new Set([...existing.entries, ...preview.template.entries])],
-        settings: preview.template.settings ?? existing.settings,
-      }
-    : preview.template;
-  const templates = upsertTemplate(opts.templates, merged);
-  saveTemplates(paths, templates);
+  let templates = opts.templates;
+  if (preview.template.entries.length > 0) {
+    const existing = opts.templates.templates.find((t) => t.id === preview.template.id);
+    const merged: Template = existing
+      ? {
+          ...preview.template,
+          entries: [...new Set([...existing.entries, ...preview.template.entries])],
+          settings: preview.template.settings ?? existing.settings,
+        }
+      : preview.template;
+    templates = upsertTemplate(opts.templates, merged);
+    saveTemplates(paths, templates);
+  }
 
   return { backupDir, catalog, templates, failures };
 }

@@ -355,3 +355,22 @@ describe("shared ~/.agents/skills migration + theme reference fix", () => {
     expect(settings.packages).toBeDefined(); // untouched otherwise
   });
 });
+
+describe("no empty presets", () => {
+  it("does not create a preset when nothing is marked local", async () => {
+    const items = listGlobalItems(ctx.paths);
+    const result = await applyMigration({
+      plan: {
+        templateName: "pointless",
+        items: items.map((i) => ({ ...i, choice: "drop" as const })),
+      },
+      paths: ctx.paths,
+      catalog: { entries: [] },
+      templates: { templates: [] },
+      pi: { binPath: fake.binPath, version: "0.80.10" },
+      env: fake.env,
+    });
+    expect(result.templates.templates).toEqual([]);
+    expect(loadTemplates(ctx.paths).templates).toEqual([]);
+  });
+});

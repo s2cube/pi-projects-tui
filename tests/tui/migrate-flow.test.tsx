@@ -162,3 +162,30 @@ describe("MigrateFlow", () => {
     expect(fs.existsSync(ctx.paths.backupsDir) && fs.readdirSync(ctx.paths.backupsDir).length).toBeFalsy();
   });
 });
+
+describe("no-local shortcut", () => {
+  it("skips the preset-name question when nothing is marked local", async () => {
+    writeJson(ctx.paths.globalSettingsFile, { packages: ["npm:pi-subagents"] });
+    writeJson(ctx.paths.globalMcpFile, { mcpServers: {} });
+    const fake2 = makeFakePi(path.join(ctx.root, "bin2"), ctx.paths.globalSettingsFile);
+    const { stdin, lastFrame } = render(
+      <MigrateFlow
+        paths={ctx.paths}
+        pi={{ binPath: fake2.binPath, version: "0.80.10" }}
+        env={fake2.env}
+        onExit={() => {}}
+      />,
+    );
+    await tick();
+    stdin.write(" "); // keep -> local
+    await tick();
+    stdin.write(" "); // local -> drop
+    await tick();
+    stdin.write("\r");
+    await tick();
+    const frame = lastFrame()!;
+    expect(frame).not.toContain("Preset name");
+    expect(frame).toContain("Apply this migration?");
+    expect(frame).not.toContain("preset \"");
+  });
+});

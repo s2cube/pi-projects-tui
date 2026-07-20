@@ -50,7 +50,18 @@ export function MigrateFlow({ paths, pi, env, onExit, }) {
             const drop = choices.filter((c) => c === "drop").length;
             const keep = choices.filter((c) => c === "keep").length;
             pushHistory("choices", `${local} local, ${drop} drop, ${keep} keep`);
-            setStep({ name: "name", choices });
+            if (local === 0) {
+                // Nothing moves into a preset — skip the name question entirely.
+                setStep({
+                    name: "review",
+                    plan: {
+                        templateName: "unused",
+                        items: items.map((item, i) => ({ ...item, choice: choices[i] })),
+                    },
+                });
+            }
+            else
+                setStep({ name: "name", choices });
         }
         else if (key.escape)
             setStep({ name: "aborted" });
@@ -124,7 +135,9 @@ export function MigrateFlow({ paths, pi, env, onExit, }) {
             ];
             const adds = [
                 ...preview.newEntries.map((e) => `${e.name} → your collection`),
-                `preset "${preview.template.name}" ← ${preview.template.entries.join(", ") || "(empty)"}`,
+                ...(preview.template.entries.length > 0
+                    ? [`preset "${preview.template.name}" ← ${preview.template.entries.join(", ")}`]
+                    : []),
             ];
             const notes = ["backup taken first", "undo anytime: pipro undo"];
             content = (_jsxs(_Fragment, { children: [_jsx(PlanLines, { adds: adds, removes: removes, notes: notes }), _jsx(ConfirmLine, { label: "Apply this migration?", onYes: () => setStep({ name: "applying", plan: step.plan }), onNo: () => setStep({ name: "aborted" }), onEscape: () => setStep({ name: "aborted" }) })] }));
