@@ -281,3 +281,77 @@ describe("resource migration (loose global files)", () => {
     expect(template?.entries).toEqual(expect.arrayContaining(["orca-prefill", "openshell"]));
   });
 });
+
+describe("shared ~/.agents/skills migration + theme reference fix", () => {
+  function seedShared() {
+    const agentsSkills = ctx.paths.agentsSkillsDir;
+    fs.mkdirSync(path.join(agentsSkills, "openshell"), { recursive: true });
+    fs.writeFileSync(path.join(agentsSkills, "openshell", "SKILL.md"), "# openshell\n");
+    fs.mkdirSync(path.join(agentsSkills, "hallmark"), { recursive: true });
+    fs.writeFileSync(path.join(agentsSkills, "hallmark", "SKILL.md"), "# hallmark\n");
+    const agent = ctx.paths.piAgentDir;
+    fs.mkdirSync(path.join(agent, "themes"), { recursive: true });
+    fs.writeFileSync(path.join(agent, "themes", "coffeehouse.json"), "{}\n");
+  }
+
+  it("lists shared agents skills with a distinct label", () => {
+    seedShared();
+    const items = listGlobalItems(ctx.paths).filter((i) => i.kind === "resource");
+    const labels = items.map((i) => i.label);
+    expect(labels).toContain("~/.agents/skills/openshell");
+    expect(labels).toContain("~/.agents/skills/hallmark");
+  });
+
+  it("moves a shared skill into the library and restores it on undo", async () => {
+    seedShared();
+    const items = listGlobalItems(ctx.paths);
+    await applyMigration({
+      plan: {
+        templateName: "My defaults",
+        items: items.map((i) => ({
+          ...i,
+          choice: i.id === "openshell" ? ("local" as const) : ("keep" as const),
+        })),
+      },
+      paths: ctx.paths,
+      catalog: { entries: [] },
+      templates: { templates: [] },
+      pi: { binPath: fake.binPath, version: "0.80.10" },
+      env: fake.env,
+    });
+    expect(fs.existsSync(path.join(ctx.paths.agentsSkillsDir, "openshell"))).toBe(false);
+    expect(fs.existsSync(path.join(ctx.paths.agentsSkillsDir, "hallmark"))).toBe(true);
+    expect(
+      fs.existsSync(
+        path.join(ctx.paths.libraryDir, "openshell", "skills", "openshell", "SKILL.md"),
+      ),
+    ).toBe(true);
+    const { restored } = undoMigration(ctx.paths);
+    expect(fs.existsSync(path.join(ctx.paths.agentsSkillsDir, "openshell", "SKILL.md"))).toBe(
+      true,
+    );
+    expect(restored.some((r) => r.includes(".agents"))).toBe(true);
+  });
+
+  it("resets global theme setting when the referenced theme is migrated away", async () => {
+    seedShared();
+    const items = listGlobalItems(ctx.paths);
+    await applyMigration({
+      plan: {
+        templateName: "My defaults",
+        items: items.map((i) => ({
+          ...i,
+          choice: i.id === "coffeehouse" ? ("local" as const) : ("keep" as const),
+        })),
+      },
+      paths: ctx.paths,
+      catalog: { entries: [] },
+      templates: { templates: [] },
+      pi: { binPath: fake.binPath, version: "0.80.10" },
+      env: fake.env,
+    });
+    const settings = readJson(ctx.paths.globalSettingsFile);
+    expect(settings.theme).toBeUndefined();
+    expect(settings.packages).toBeDefined(); // untouched otherwise
+  });
+});

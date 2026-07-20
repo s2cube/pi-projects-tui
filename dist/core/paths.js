@@ -14,6 +14,7 @@ export function getPaths(env = process.env) {
         piAgentDir,
         globalSettingsFile: path.join(piAgentDir, "settings.json"),
         globalMcpFile: path.join(piAgentDir, "mcp.json"),
+        agentsSkillsDir: path.join(path.dirname(piDir), ".agents", "skills"),
     };
 }
 /** Project-side paths, all under <projectDir>/.pi */

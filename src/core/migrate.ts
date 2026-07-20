@@ -16,8 +16,24 @@ export interface MigrateItem {
   label: string;
   source?: string;
   mcp?: McpServer;
-  /** For resources: path relative to ~/.pi/agent, e.g. "extensions/foo.ts". */
+  /** For resources: path relative to the source root, e.g. "extensions/foo.ts". */
   resourcePath?: string;
+  /** Where the resource lives: pi's agent dir (default) or the shared ~/.agents/skills dir. */
+  sourceRoot?: "agent" | "agents-skills";
+}
+
+/** Absolute on-disk path of a resource item. */
+function resourceAbsPath(paths: Paths, item: MigrateItem): string {
+  if (item.sourceRoot === "agents-skills")
+    return path.join(paths.agentsSkillsDir, path.basename(item.resourcePath!));
+  return path.join(paths.piAgentDir, item.resourcePath!);
+}
+
+/** Where a resource item is backed up, relative to the backup dir. */
+function resourceBackupRel(item: MigrateItem): string {
+  if (item.sourceRoot === "agents-skills")
+    return path.join("agents-skills", path.basename(item.resourcePath!));
+  return item.resourcePath!;
 }
 
 export interface MigratePlan {
@@ -68,6 +84,27 @@ export function listGlobalItems(paths: Paths): MigrateItem[] {
         id,
         label: `${resourceDir}/${name}`,
         resourcePath: `${resourceDir}/${name}`,
+        sourceRoot: "agent",
+      });
+    }
+  }
+  if (fs.existsSync(paths.agentsSkillsDir)) {
+    for (const name of fs.readdirSync(paths.agentsSkillsDir).sort()) {
+      if (name.startsWith(".")) continue;
+      if (!fs.statSync(path.join(paths.agentsSkillsDir, name)).isDirectory()) continue;
+      const slug =
+        name
+          .toLowerCase()
+          .replace(/[^a-z0-9._-]+/g, "-")
+          .replace(/^[-.]+|[-.]+$/g, "") || "skill";
+      const id = taken.has(slug) ? `agents-${slug}` : slug;
+      taken.add(id);
+      items.push({
+        kind: "resource",
+        id,
+        label: `~/.agents/skills/${name}`,
+        resourcePath: `skills/${name}`,
+        sourceRoot: "agents-skills",
       });
     }
   }
@@ -179,8 +216,8 @@ export async function applyMigration(opts: ApplyMigrationOptions): Promise<Migra
     (i) => i.kind === "resource" && i.choice !== "keep",
   );
   for (const item of touchedResources) {
-    const src = path.join(paths.piAgentDir, item.resourcePath!);
-    if (fs.existsSync(src)) copyRecursive(src, path.join(backupDir, item.resourcePath!));
+    const src = resourceAbsPath(paths, item);
+    if (fs.existsSync(src)) copyRecursive(src, path.join(backupDir, resourceBackupRel(item)));
   }
 
   // 2. Remove packages from global scope via pi
@@ -205,7 +242,7 @@ export async function applyMigration(opts: ApplyMigrationOptions): Promise<Migra
 
   // 4. Move local resources into the library, delete dropped ones
   for (const item of touchedResources) {
-    const src = path.join(paths.piAgentDir, item.resourcePath!);
+    const src = resourceAbsPath(paths, item);
     if (!fs.existsSync(src)) {
       failures.push(`resource ${item.resourcePath} disappeared before migration`);
       continue;
@@ -213,6 +250,21 @@ export async function applyMigration(opts: ApplyMigrationOptions): Promise<Migra
     if (item.choice === "local")
       copyRecursive(src, path.join(paths.libraryDir, item.id, item.resourcePath!));
     fs.rmSync(src, { recursive: true, force: true });
+  }
+
+  // 4b. If the global theme setting references a theme that just left, drop the reference
+  const movedThemeNames = touchedResources
+    .filter((i) => i.resourcePath!.startsWith("themes/"))
+    .map((i) => path.basename(i.resourcePath!).replace(/\.json$/, ""));
+  if (movedThemeNames.length > 0 && fs.existsSync(paths.globalSettingsFile)) {
+    const raw = JSON.parse(fs.readFileSync(paths.globalSettingsFile, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    if (typeof raw.theme === "string" && movedThemeNames.includes(raw.theme)) {
+      delete raw.theme;
+      writeJsonAtomic(paths.globalSettingsFile, raw);
+    }
   }
 
   // 5. Persist catalog entries + template (merging into an existing preset of the same name)
@@ -259,6 +311,11 @@ export function undoMigration(paths: Paths): { restored: string[] } {
     const target = path.join(paths.piAgentDir, resourceDir);
     copyRecursive(src, target);
     restored.push(target);
+  }
+  const sharedBackup = path.join(dir, "agents-skills");
+  if (fs.existsSync(sharedBackup)) {
+    copyRecursive(sharedBackup, paths.agentsSkillsDir);
+    restored.push(paths.agentsSkillsDir);
   }
   return { restored };
 }

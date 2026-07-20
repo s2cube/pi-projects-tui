@@ -12,6 +12,8 @@ export interface Paths {
   piAgentDir: string;
   globalSettingsFile: string;
   globalMcpFile: string;
+  /** Shared cross-harness skills dir (~/.agents/skills), sibling of piDir's parent. */
+  agentsSkillsDir: string;
 }
 
 export function getPaths(env: NodeJS.ProcessEnv = process.env): Paths {
@@ -28,6 +30,7 @@ export function getPaths(env: NodeJS.ProcessEnv = process.env): Paths {
     piAgentDir,
     globalSettingsFile: path.join(piAgentDir, "settings.json"),
     globalMcpFile: path.join(piAgentDir, "mcp.json"),
+    agentsSkillsDir: path.join(path.dirname(piDir), ".agents", "skills"),
   };
 }
 
