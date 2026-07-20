@@ -65,7 +65,7 @@ function Receipt({
       <Text>
         {failed
           ? "Some steps failed — re-run to retry."
-          : "Migration complete. Run `pipro add` inside a project and pick the preset."}
+          : "Migration complete. Run `pipro` inside a project and pick the preset."}
       </Text>
     </Box>
   );
@@ -193,12 +193,14 @@ export function MigrateFlow({
 
     case "review": {
       const preview = previewMigration(step.plan, paths, loadCatalog(paths));
-      const droppedMcpKeys = step.plan.items
-        .filter((i) => i.kind === "mcp" && i.choice !== "keep")
-        .map((i) => i.id);
+      const movedOrDroppedMcpItems = step.plan.items.filter(
+        (i) => i.kind === "mcp" && i.choice !== "keep",
+      );
       const removes = [
         ...preview.removedSources.map((s) => `pi remove ${s}`),
-        ...droppedMcpKeys.map((id) => `mcp:${id}`),
+        ...movedOrDroppedMcpItems.map((i) =>
+          i.choice === "local" ? `mcp:${i.id} (moves into preset)` : `mcp:${i.id} (dropped)`,
+        ),
       ];
       const adds = [
         ...preview.newEntries.map((e) => `${e.name} → your collection`),

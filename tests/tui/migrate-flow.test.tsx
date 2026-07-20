@@ -90,6 +90,42 @@ describe("MigrateFlow", () => {
     expect(preset.entries.length).toBeGreaterThan(0);
   });
 
+  it("cycling an mcp item to [local] shows '(moves into preset)' under removes, and apply moves it out of global mcp.json into the preset", async () => {
+    writeJson(ctx.paths.globalMcpFile, {
+      mcpServers: { wigolo: { command: "npx", args: ["-y", "wigolo"] } },
+    });
+    let exitCode: number | null = null;
+    const { lastFrame, stdin } = render(
+      <MigrateFlow
+        paths={ctx.paths}
+        pi={piInfo()}
+        env={fake.env}
+        onExit={(c) => (exitCode = c)}
+      />,
+    );
+    await tick();
+    expect(lastFrame()).toContain("mcp:wigolo");
+    stdin.write(" "); // keep -> local
+    await tick();
+    expect(lastFrame()).toContain("[local]");
+    stdin.write("\r"); // enter -> name field
+    await tick();
+    stdin.write("\r"); // accept default name
+    await tick();
+    expect(lastFrame()).toContain("mcp:wigolo (moves into preset)");
+    stdin.write("y"); // apply
+    await waitFor(() => exitCode !== null);
+    expect(exitCode).toBe(0);
+
+    const mcp = readJson(ctx.paths.globalMcpFile);
+    expect(mcp.mcpServers.wigolo).toBeUndefined();
+
+    const templates = readJson(ctx.paths.templatesFile);
+    const preset = templates.templates.find((t: any) => t.name === "my-defaults");
+    expect(preset).toBeTruthy();
+    expect(preset.entries).toContain("wigolo");
+  });
+
   it("says nothing to migrate when global pi config has no packages or MCP servers", async () => {
     let exitCode: number | null = null;
     const { lastFrame } = render(
