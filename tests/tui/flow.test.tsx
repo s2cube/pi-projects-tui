@@ -286,6 +286,29 @@ describe("Flow", () => {
     expect(settings.defaultModel).toBe("my-model");
   });
 
+  it("esc at the defaults step aborts with 'nothing changed' and writes nothing to the project dir", async () => {
+    saveCatalog(ctx.paths, fixtureCatalog(ctx.paths));
+    let exitCode: number | null = null;
+    const { lastFrame, stdin } = render(
+      <Flow
+        projectDir={ctx.projectDir}
+        paths={ctx.paths}
+        pi={piInfo()}
+        env={fake.env}
+        onExit={(c) => (exitCode = c)}
+      />,
+    );
+    await tick();
+    stdin.write("\r"); // submit picker with nothing checked
+    await tick();
+    expect(lastFrame()).toContain("Model defaults");
+    stdin.write("\u001B"); // esc at defaults must abort, not open edit
+    await waitFor(() => exitCode !== null);
+    expect(lastFrame()).toContain("Cancelled — nothing changed.");
+    expect(exitCode).toBe(0);
+    expect(fs.existsSync(path.join(ctx.projectDir, ".pi", "settings.json"))).toBe(false);
+  });
+
   it("adds a manual MCP server via the picker's add-new row, checked, and lands in mcp.json after apply", async () => {
     saveCatalog(ctx.paths, fixtureCatalog(ctx.paths));
     let exitCode: number | null = null;

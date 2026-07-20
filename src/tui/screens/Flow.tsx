@@ -604,6 +604,7 @@ export function Flow({
           noHint="e edit"
           onYes={() => goToReview(step.checked, {})}
           onNo={openEdit}
+          onEscape={() => setStep({ name: "aborted" })}
           extraKeys={{ e: openEdit }}
         />
       );
@@ -614,9 +615,7 @@ export function Flow({
         <SettingsForm
           initial={step.presetSettings ?? {}}
           onDone={(settings) => goToReview(step.checked, settings)}
-          onCancel={() =>
-            setStep({ name: "defaults", checked: step.checked, presetSettings: step.presetSettings })
-          }
+          onCancel={() => setStep({ name: "aborted" })}
         />
       );
     }
