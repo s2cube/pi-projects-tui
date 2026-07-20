@@ -217,10 +217,18 @@ export function MigrateFlow({
       const movedOrDroppedMcpItems = step.plan.items.filter(
         (i) => i.kind === "mcp" && i.choice !== "keep",
       );
+      const movedOrDroppedResources = step.plan.items.filter(
+        (i) => i.kind === "resource" && i.choice !== "keep",
+      );
       const removes = [
         ...preview.removedSources.map((s) => `pi remove ${s}`),
         ...movedOrDroppedMcpItems.map((i) =>
           i.choice === "local" ? `mcp:${i.id} (moves into preset)` : `mcp:${i.id} (dropped)`,
+        ),
+        ...movedOrDroppedResources.map((i) =>
+          i.choice === "local"
+            ? `${i.label} (moves into your collection)`
+            : `${i.label} (dropped)`,
         ),
       ];
       const adds = [

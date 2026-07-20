@@ -131,3 +131,153 @@ describe("applyMigration + undoMigration", () => {
     expect(() => undoMigration(ctx.paths)).toThrow(/no.*backup/i);
   });
 });
+
+describe("resource migration (loose global files)", () => {
+  function seedResources() {
+    const agent = ctx.paths.piAgentDir;
+    fs.mkdirSync(path.join(agent, "extensions"), { recursive: true });
+    fs.writeFileSync(path.join(agent, "extensions", "orca-prefill.ts"), "export {}\n");
+    fs.mkdirSync(path.join(agent, "themes"), { recursive: true });
+    fs.writeFileSync(path.join(agent, "themes", "coffeehouse.json"), "{}\n");
+    fs.mkdirSync(path.join(agent, "skills", "openshell"), { recursive: true });
+    fs.writeFileSync(path.join(agent, "skills", "openshell", "SKILL.md"), "# openshell\n");
+    fs.writeFileSync(path.join(agent, "extensions", ".DS_Store"), "");
+  }
+
+  function resourcePlan(): MigratePlan {
+    const items = listGlobalItems(ctx.paths);
+    return {
+      templateName: "My defaults",
+      items: items.map((item) => {
+        if (item.kind !== "resource") return { ...item, choice: "keep" as const };
+        if (item.id === "coffeehouse") return { ...item, choice: "drop" as const };
+        return { ...item, choice: "local" as const };
+      }),
+    };
+  }
+
+  it("lists loose resources from all resource dirs, skipping hidden files", () => {
+    seedResources();
+    const items = listGlobalItems(ctx.paths).filter((i) => i.kind === "resource");
+    expect(items.map((i) => i.label).sort()).toEqual([
+      "extensions/orca-prefill.ts",
+      "skills/openshell",
+      "themes/coffeehouse.json",
+    ]);
+    expect(items.find((i) => i.label === "extensions/orca-prefill.ts")?.id).toBe("orca-prefill");
+    expect(items.find((i) => i.label === "themes/coffeehouse.json")?.id).toBe("coffeehouse");
+  });
+
+  it("preview turns local resources into asset entries and template members", () => {
+    seedResources();
+    const preview = previewMigration(resourcePlan(), ctx.paths, { entries: [] });
+    const asset = preview.newEntries.find((e) => e.id === "orca-prefill");
+    expect(asset?.type).toBe("asset");
+    expect(asset?.assetDir).toBe("library/orca-prefill");
+    expect(preview.template.entries).toContain("orca-prefill");
+    expect(preview.template.entries).toContain("openshell");
+    expect(preview.template.entries).not.toContain("coffeehouse");
+  });
+
+  it("apply moves local resources into the library, deletes dropped, backs up all", async () => {
+    seedResources();
+    const result = await applyMigration({
+      plan: resourcePlan(),
+      paths: ctx.paths,
+      catalog: { entries: [] },
+      templates: { templates: [] },
+      pi: { binPath: fake.binPath, version: "0.80.10" },
+      env: fake.env,
+    });
+    expect(result.failures).toEqual([]);
+    const agent = ctx.paths.piAgentDir;
+    // moved out of global
+    expect(fs.existsSync(path.join(agent, "extensions", "orca-prefill.ts"))).toBe(false);
+    expect(fs.existsSync(path.join(agent, "skills", "openshell"))).toBe(false);
+    // dropped
+    expect(fs.existsSync(path.join(agent, "themes", "coffeehouse.json"))).toBe(false);
+    // in library, preserving relative path
+    expect(
+      fs.readFileSync(
+        path.join(ctx.paths.libraryDir, "orca-prefill", "extensions", "orca-prefill.ts"),
+        "utf8",
+      ),
+    ).toBe("export {}\n");
+    expect(
+      fs.existsSync(
+        path.join(ctx.paths.libraryDir, "openshell", "skills", "openshell", "SKILL.md"),
+      ),
+    ).toBe(true);
+    // backed up (including the dropped one)
+    expect(
+      fs.existsSync(path.join(result.backupDir, "extensions", "orca-prefill.ts")),
+    ).toBe(true);
+    expect(fs.existsSync(path.join(result.backupDir, "themes", "coffeehouse.json"))).toBe(true);
+    expect(
+      fs.existsSync(path.join(result.backupDir, "skills", "openshell", "SKILL.md")),
+    ).toBe(true);
+    // catalog + template
+    const catalog = loadCatalog(ctx.paths);
+    expect(catalog.entries.find((e) => e.id === "openshell")?.type).toBe("asset");
+    const template = loadTemplates(ctx.paths).templates[0];
+    expect(template.entries).toEqual(expect.arrayContaining(["orca-prefill", "openshell"]));
+  });
+
+  it("undo restores moved and dropped resources", async () => {
+    seedResources();
+    await applyMigration({
+      plan: resourcePlan(),
+      paths: ctx.paths,
+      catalog: { entries: [] },
+      templates: { templates: [] },
+      pi: { binPath: fake.binPath, version: "0.80.10" },
+      env: fake.env,
+    });
+    const { restored } = undoMigration(ctx.paths);
+    const agent = ctx.paths.piAgentDir;
+    expect(fs.readFileSync(path.join(agent, "extensions", "orca-prefill.ts"), "utf8")).toBe(
+      "export {}\n",
+    );
+    expect(fs.existsSync(path.join(agent, "themes", "coffeehouse.json"))).toBe(true);
+    expect(fs.existsSync(path.join(agent, "skills", "openshell", "SKILL.md"))).toBe(true);
+    expect(restored.some((r) => r.includes("extensions"))).toBe(true);
+  });
+
+  it("re-running migrate with the same preset name merges entries", async () => {
+    seedResources();
+    // first run: only the extension goes local
+    const items1 = listGlobalItems(ctx.paths);
+    await applyMigration({
+      plan: {
+        templateName: "My defaults",
+        items: items1.map((i) => ({
+          ...i,
+          choice: i.id === "orca-prefill" ? ("local" as const) : ("keep" as const),
+        })),
+      },
+      paths: ctx.paths,
+      catalog: { entries: [] },
+      templates: { templates: [] },
+      pi: { binPath: fake.binPath, version: "0.80.10" },
+      env: fake.env,
+    });
+    // second run: the skill goes local
+    const items2 = listGlobalItems(ctx.paths);
+    const result2 = await applyMigration({
+      plan: {
+        templateName: "My defaults",
+        items: items2.map((i) => ({
+          ...i,
+          choice: i.id === "openshell" ? ("local" as const) : ("keep" as const),
+        })),
+      },
+      paths: ctx.paths,
+      catalog: loadCatalog(ctx.paths),
+      templates: loadTemplates(ctx.paths),
+      pi: { binPath: fake.binPath, version: "0.80.10" },
+      env: fake.env,
+    });
+    const template = result2.templates.templates.find((t) => t.id === "my-defaults");
+    expect(template?.entries).toEqual(expect.arrayContaining(["orca-prefill", "openshell"]));
+  });
+});

@@ -21,7 +21,7 @@ On first run pipro offers to import your current global pi packages and MCP serv
 |---|---|
 | `pipro` | Set up (or update) the current directory's `.pi/` config |
 | `pipro <dir>` | Same, targeting `<dir>` instead of the current directory (created if missing) |
-| `pipro migrate` | Move global pi config into a per-project preset: choose keep/local/drop per item, global config is slimmed (after a backup) |
+| `pipro migrate` | Move global pi config into a per-project preset — packages, MCP servers, AND loose extensions/skills/prompts/themes/agents files; choose keep/local/drop per item (backup taken first) |
 | `pipro undo` | Restore the latest migration backup, non-interactively |
 
 ## A flow, start to finish

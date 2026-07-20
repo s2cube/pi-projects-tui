@@ -49,7 +49,7 @@ export interface HarvestMeta {
   favourite: boolean;
 }
 
-function copyRecursive(src: string, dest: string): boolean {
+export function copyRecursive(src: string, dest: string): boolean {
   let changed = false;
   const stat = fs.statSync(src);
   if (stat.isDirectory()) {

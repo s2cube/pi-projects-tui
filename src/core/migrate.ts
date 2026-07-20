@@ -6,15 +6,18 @@ import { PiSettingsSchema, McpFileSchema } from "./schemas.js";
 import type { Catalog, CatalogEntry, McpServer, Template, Templates } from "./schemas.js";
 import { saveCatalog, saveTemplates, upsertEntry, upsertTemplate, writeJsonAtomic } from "./store.js";
 import { guessCategories, slugForSource } from "./seed.js";
+import { copyRecursive, RESOURCE_DIRS } from "./harvest.js";
 
 export type MigrateChoice = "keep" | "local" | "drop";
 
 export interface MigrateItem {
-  kind: "package" | "mcp";
+  kind: "package" | "mcp" | "resource";
   id: string;
   label: string;
   source?: string;
   mcp?: McpServer;
+  /** For resources: path relative to ~/.pi/agent, e.g. "extensions/foo.ts". */
+  resourcePath?: string;
 }
 
 export interface MigratePlan {
@@ -46,6 +49,28 @@ export function listGlobalItems(paths: Paths): MigrateItem[] {
       items.push({ kind: "mcp", id: key.toLowerCase(), label: `mcp:${key}`, mcp: config });
     }
   }
+  const taken = new Set(items.map((i) => i.id));
+  for (const resourceDir of RESOURCE_DIRS) {
+    const dir = path.join(paths.piAgentDir, resourceDir);
+    if (!fs.existsSync(dir)) continue;
+    for (const name of fs.readdirSync(dir).sort()) {
+      if (name.startsWith(".")) continue;
+      const base = name.replace(/\.(ts|js|md|json)$/, "");
+      const slug =
+        base
+          .toLowerCase()
+          .replace(/[^a-z0-9._-]+/g, "-")
+          .replace(/^[-.]+|[-.]+$/g, "") || resourceDir;
+      const id = taken.has(slug) ? `${resourceDir}-${slug}` : slug;
+      taken.add(id);
+      items.push({
+        kind: "resource",
+        id,
+        label: `${resourceDir}/${name}`,
+        resourcePath: `${resourceDir}/${name}`,
+      });
+    }
+  }
   return items;
 }
 
@@ -66,6 +91,17 @@ function entryForItem(item: MigrateItem): CatalogEntry {
       categories: guessCategories(item.id),
       favourite: false,
       source: item.source!,
+    };
+  }
+  if (item.kind === "resource") {
+    return {
+      id: item.id,
+      type: "asset",
+      name: item.id,
+      description: "",
+      categories: [item.resourcePath!.split("/")[0]],
+      favourite: false,
+      assetDir: `library/${item.id}`,
     };
   }
   return {
@@ -132,12 +168,19 @@ export async function applyMigration(opts: ApplyMigrationOptions): Promise<Migra
   const { plan, paths, pi, onOutput, env } = opts;
   const preview = previewMigration(plan, paths, opts.catalog);
 
-  // 1. Backup
+  // 1. Backup — settings/mcp files plus every resource that will be touched
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const backupDir = path.join(paths.backupsDir, stamp);
   fs.mkdirSync(backupDir, { recursive: true });
   for (const file of [paths.globalSettingsFile, paths.globalMcpFile]) {
     if (fs.existsSync(file)) fs.copyFileSync(file, path.join(backupDir, path.basename(file)));
+  }
+  const touchedResources = plan.items.filter(
+    (i) => i.kind === "resource" && i.choice !== "keep",
+  );
+  for (const item of touchedResources) {
+    const src = path.join(paths.piAgentDir, item.resourcePath!);
+    if (fs.existsSync(src)) copyRecursive(src, path.join(backupDir, item.resourcePath!));
   }
 
   // 2. Remove packages from global scope via pi
@@ -160,11 +203,31 @@ export async function applyMigration(opts: ApplyMigrationOptions): Promise<Migra
     writeJsonAtomic(paths.globalMcpFile, raw);
   }
 
-  // 4. Persist catalog entries + template
+  // 4. Move local resources into the library, delete dropped ones
+  for (const item of touchedResources) {
+    const src = path.join(paths.piAgentDir, item.resourcePath!);
+    if (!fs.existsSync(src)) {
+      failures.push(`resource ${item.resourcePath} disappeared before migration`);
+      continue;
+    }
+    if (item.choice === "local")
+      copyRecursive(src, path.join(paths.libraryDir, item.id, item.resourcePath!));
+    fs.rmSync(src, { recursive: true, force: true });
+  }
+
+  // 5. Persist catalog entries + template (merging into an existing preset of the same name)
   let catalog = opts.catalog;
   for (const entry of preview.newEntries) catalog = upsertEntry(catalog, entry);
   saveCatalog(paths, catalog);
-  const templates = upsertTemplate(opts.templates, preview.template);
+  const existing = opts.templates.templates.find((t) => t.id === preview.template.id);
+  const merged: Template = existing
+    ? {
+        ...preview.template,
+        entries: [...new Set([...existing.entries, ...preview.template.entries])],
+        settings: preview.template.settings ?? existing.settings,
+      }
+    : preview.template;
+  const templates = upsertTemplate(opts.templates, merged);
   saveTemplates(paths, templates);
 
   return { backupDir, catalog, templates, failures };
@@ -189,6 +252,13 @@ export function undoMigration(paths: Paths): { restored: string[] } {
       fs.copyFileSync(src, target);
       restored.push(target);
     }
+  }
+  for (const resourceDir of RESOURCE_DIRS) {
+    const src = path.join(dir, resourceDir);
+    if (!fs.existsSync(src)) continue;
+    const target = path.join(paths.piAgentDir, resourceDir);
+    copyRecursive(src, target);
+    restored.push(target);
   }
   return { restored };
 }

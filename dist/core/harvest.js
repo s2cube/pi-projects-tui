@@ -33,7 +33,7 @@ export function findHarvestCandidates(projectDir) {
     }
     return candidates;
 }
-function copyRecursive(src, dest) {
+export function copyRecursive(src, dest) {
     let changed = false;
     const stat = fs.statSync(src);
     if (stat.isDirectory()) {

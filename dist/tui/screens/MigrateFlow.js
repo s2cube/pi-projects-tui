@@ -114,9 +114,13 @@ export function MigrateFlow({ paths, pi, env, onExit, }) {
         case "review": {
             const preview = previewMigration(step.plan, paths, loadCatalog(paths));
             const movedOrDroppedMcpItems = step.plan.items.filter((i) => i.kind === "mcp" && i.choice !== "keep");
+            const movedOrDroppedResources = step.plan.items.filter((i) => i.kind === "resource" && i.choice !== "keep");
             const removes = [
                 ...preview.removedSources.map((s) => `pi remove ${s}`),
                 ...movedOrDroppedMcpItems.map((i) => i.choice === "local" ? `mcp:${i.id} (moves into preset)` : `mcp:${i.id} (dropped)`),
+                ...movedOrDroppedResources.map((i) => i.choice === "local"
+                    ? `${i.label} (moves into your collection)`
+                    : `${i.label} (dropped)`),
             ];
             const adds = [
                 ...preview.newEntries.map((e) => `${e.name} → your collection`),
