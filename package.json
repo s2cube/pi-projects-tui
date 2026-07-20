@@ -15,7 +15,7 @@
   },
   "scripts": {
     "build": "tsc",
-    "prepare": "tsc",
+    "prepare": "npx -y -p typescript@^5 tsc",
     "dev": "tsx src/bin.ts",
     "test": "vitest run",
     "test:watch": "vitest"
