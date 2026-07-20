@@ -63,7 +63,7 @@ describe("Wizard", () => {
     await waitFor(() => exited);
     // First picker item is the asset (extensions category sorts first)
     expect(fs.existsSync(path.join(newDir, ".pi", "extensions", "my-ext.ts"))).toBe(true);
-    const manifest = readJson(path.join(newDir, ".pi", ".pipr.json"));
+    const manifest = readJson(path.join(newDir, ".pi", ".pipro.json"));
     expect(manifest.assets["my-ext"]).toEqual(["extensions/my-ext.ts"]);
   });
 
@@ -76,7 +76,7 @@ describe("Wizard", () => {
       path.join(piDir, "extensions", "my-ext.ts"),
     );
     fs.writeFileSync(
-      path.join(piDir, ".pipr.json"),
+      path.join(piDir, ".pipro.json"),
       JSON.stringify({ assets: { "my-ext": ["extensions/my-ext.ts"] }, mcpKeys: [] }),
     );
     let exited = false;

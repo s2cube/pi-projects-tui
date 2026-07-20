@@ -138,7 +138,7 @@ export function HarvestScreen({
           <StatusList items={step.results} />
           <Text>
             Harvested {step.results.length} item{step.results.length === 1 ? "" : "s"}. They are
-            now available in `pipr new` / `pipr add`.
+            now available in `pipro new` / `pipro add`.
           </Text>
         </ExitSoon>
       );

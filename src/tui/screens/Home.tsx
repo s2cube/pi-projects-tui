@@ -39,7 +39,7 @@ export function Home({
     case "menu":
       return (
         <Menu
-          title="pipr — pi project config manager"
+          title="pipro — pi project config manager"
           items={[
             { id: "new", label: "New project", description: "create a dir with a .pi config" },
             { id: "add", label: "Add to current project", description: cwd },

@@ -91,7 +91,7 @@ export function Wizard({
     return (
       <ExitMessage onExit={onExit}>
         <Text>
-          Your catalog is empty. Run <Text bold>pipr catalog</Text> to add entries first.
+          Your catalog is empty. Run <Text bold>pipro catalog</Text> to add entries first.
         </Text>
       </ExitMessage>
     );
@@ -129,7 +129,7 @@ export function Wizard({
                 Unmanaged (not in catalog, left untouched):{" "}
                 {[...match.unmanaged.packages, ...match.unmanaged.mcpKeys.map((k) => `mcp:${k}`)].join(", ")}
               </Text>
-              <Text dimColor>Tip: run `pipr harvest` to import project-born files.</Text>
+              <Text dimColor>Tip: run `pipro harvest` to import project-born files.</Text>
             </Box>
           ) : null}
           <Picker

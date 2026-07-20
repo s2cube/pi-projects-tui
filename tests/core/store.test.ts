@@ -46,7 +46,7 @@ describe("store", () => {
 
   it("leaves no temp files behind after save", () => {
     saveCatalog(ctx.paths, { entries: [entry("a")] });
-    const files = fs.readdirSync(ctx.paths.piprDir);
+    const files = fs.readdirSync(ctx.paths.piproDir);
     expect(files.filter((f) => f.includes("tmp"))).toEqual([]);
   });
 

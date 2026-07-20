@@ -17,19 +17,19 @@ import { MigrateScreen } from "./tui/screens/Migrate.js";
 
 const VERSION = "0.1.0";
 
-const HELP = `pipr ${VERSION} — pi project config manager
+const HELP = `pipro ${VERSION} — pi project config manager
 
 Usage:
-  pipr                     Open the home menu
-  pipr new <dir>           Create a project dir with a .pi config
-  pipr add                 Add/remove things in the current project
-  pipr harvest             Save project-born extensions/skills to your catalog
-  pipr catalog             Browse and edit your catalog
-  pipr template            Manage templates
-  pipr migrate             Move global pi config to per-project templates
-  pipr migrate --undo      Restore the latest migration backup
-  pipr --help              Show this help
-  pipr --version           Show version
+  pipro                     Open the home menu
+  pipro new <dir>           Create a project dir with a .pi config
+  pipro add                 Add/remove things in the current project
+  pipro harvest             Save project-born extensions/skills to your catalog
+  pipro catalog             Browse and edit your catalog
+  pipro template            Manage templates
+  pipro migrate             Move global pi config to per-project templates
+  pipro migrate --undo      Restore the latest migration backup
+  pipro --help              Show this help
+  pipro --version           Show version
 `;
 
 async function main(): Promise<void> {
@@ -41,7 +41,7 @@ async function main(): Promise<void> {
     return;
   }
   if (cmd === "--version" || cmd === "-v") {
-    console.log(`pipr ${VERSION}`);
+    console.log(`pipro ${VERSION}`);
     return;
   }
 
@@ -63,13 +63,13 @@ async function main(): Promise<void> {
     return;
   }
   if (cmd === "new" && !argv[1]) {
-    console.error("Usage: pipr new <dir>");
+    console.error("Usage: pipro new <dir>");
     process.exitCode = 2;
     return;
   }
 
   if (!process.stdin.isTTY) {
-    console.error("pipr is interactive and needs a terminal (stdin is not a TTY).");
+    console.error("pipro is interactive and needs a terminal (stdin is not a TTY).");
     process.exitCode = 1;
     return;
   }
@@ -84,13 +84,13 @@ async function main(): Promise<void> {
   }
   if (!versionAtLeast(pi.version, MIN_PI_VERSION)) {
     console.error(
-      `pipr needs pi >= ${MIN_PI_VERSION}, found ${pi.version}. Run: pi update`,
+      `pipro needs pi >= ${MIN_PI_VERSION}, found ${pi.version}. Run: pi update`,
     );
     process.exitCode = 1;
     return;
   }
 
-  fs.mkdirSync(paths.piprDir, { recursive: true });
+  fs.mkdirSync(paths.piproDir, { recursive: true });
   const needsFirstRun = !fs.existsSync(paths.catalogFile);
 
   const app = render(

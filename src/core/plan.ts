@@ -31,7 +31,7 @@ function walkFiles(dir: string, base: string): string[] {
 
 /** Files an asset entry would place, relative to the project .pi/ dir. */
 export function assetFiles(entry: CatalogEntry, paths: Paths): string[] {
-  const dir = path.join(paths.piprDir, entry.assetDir!);
+  const dir = path.join(paths.piproDir, entry.assetDir!);
   return walkFiles(dir, dir);
 }
 

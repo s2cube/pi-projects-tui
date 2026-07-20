@@ -1,11 +1,11 @@
 {
-  "name": "pipr",
+  "name": "pipro",
   "version": "0.1.0",
   "description": "Per-project config manager and project wizard for the pi coding agent",
   "type": "module",
   "license": "MIT",
   "bin": {
-    "pipr": "dist/bin.js"
+    "pipro": "dist/bin.js"
   },
   "files": [
     "dist"
@@ -33,5 +33,14 @@
     "tsx": "^4.19.0",
     "typescript": "^5.5.4",
     "vitest": "^2.0.5"
+  },
+  "author": "s2cube",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/s2cube/pi-projects-tui.git"
+  },
+  "homepage": "https://github.com/s2cube/pi-projects-tui#readme",
+  "bugs": {
+    "url": "https://github.com/s2cube/pi-projects-tui/issues"
   }
 }

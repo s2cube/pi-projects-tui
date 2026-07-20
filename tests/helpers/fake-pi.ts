@@ -10,7 +10,7 @@ export interface FakePi {
 }
 
 /**
- * Writes an executable Node script that mimics the pi CLI subset pipr uses:
+ * Writes an executable Node script that mimics the pi CLI subset pipro uses:
  *   --version                     → prints 0.80.10
  *   install [-l] [-a] <source>    → adds source to packages array of settings
  *   remove  [-l] [-a] <source>    → removes source from packages array

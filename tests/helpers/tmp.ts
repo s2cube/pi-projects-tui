@@ -13,10 +13,10 @@ export interface TmpContext {
 
 /** Creates an isolated fake ~/.pi tree plus an empty project dir. */
 export function makeTmpPaths(): TmpContext {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "pipr-test-"));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "pipro-test-"));
   const piDir = path.join(root, ".pi");
   fs.mkdirSync(path.join(piDir, "agent"), { recursive: true });
-  const paths = getPaths({ PIPR_PI_DIR: piDir } as NodeJS.ProcessEnv);
+  const paths = getPaths({ PIPRO_PI_DIR: piDir } as NodeJS.ProcessEnv);
   fs.mkdirSync(paths.libraryDir, { recursive: true });
   fs.mkdirSync(paths.backupsDir, { recursive: true });
   const projectDir = path.join(root, "project");

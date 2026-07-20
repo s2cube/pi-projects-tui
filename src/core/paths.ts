@@ -2,9 +2,9 @@ import os from "node:os";
 import path from "node:path";
 
 export interface Paths {
-  /** Root pi dir (~/.pi), overridable via PIPR_PI_DIR for tests. */
+  /** Root pi dir (~/.pi), overridable via PIPRO_PI_DIR for tests. */
   piDir: string;
-  piprDir: string;
+  piproDir: string;
   catalogFile: string;
   templatesFile: string;
   libraryDir: string;
@@ -15,16 +15,16 @@ export interface Paths {
 }
 
 export function getPaths(env: NodeJS.ProcessEnv = process.env): Paths {
-  const piDir = env.PIPR_PI_DIR ?? path.join(os.homedir(), ".pi");
-  const piprDir = path.join(piDir, "pipr");
+  const piDir = env.PIPRO_PI_DIR ?? path.join(os.homedir(), ".pi");
+  const piproDir = path.join(piDir, "pipro");
   const piAgentDir = path.join(piDir, "agent");
   return {
     piDir,
-    piprDir,
-    catalogFile: path.join(piprDir, "catalog.json"),
-    templatesFile: path.join(piprDir, "templates.json"),
-    libraryDir: path.join(piprDir, "library"),
-    backupsDir: path.join(piprDir, "backups"),
+    piproDir,
+    catalogFile: path.join(piproDir, "catalog.json"),
+    templatesFile: path.join(piproDir, "templates.json"),
+    libraryDir: path.join(piproDir, "library"),
+    backupsDir: path.join(piproDir, "backups"),
     piAgentDir,
     globalSettingsFile: path.join(piAgentDir, "settings.json"),
     globalMcpFile: path.join(piAgentDir, "mcp.json"),
@@ -42,5 +42,5 @@ export function projectMcpFile(projectDir: string): string {
   return path.join(projectPiDir(projectDir), "mcp.json");
 }
 export function projectManifestFile(projectDir: string): string {
-  return path.join(projectPiDir(projectDir), ".pipr.json");
+  return path.join(projectPiDir(projectDir), ".pipro.json");
 }

@@ -16,7 +16,7 @@ export interface HarvestCandidate {
 }
 
 /**
- * Top-level children of the recognized resource dirs that pipr does not
+ * Top-level children of the recognized resource dirs that pipro does not
  * already own via the manifest. Hidden files are skipped.
  */
 export function findHarvestCandidates(projectDir: string): HarvestCandidate[] {
@@ -71,7 +71,7 @@ function copyRecursive(src: string, dest: string): boolean {
 }
 
 /**
- * Copies a candidate into ~/.pi/pipr/library/<meta.id>/<relPath> and upserts
+ * Copies a candidate into ~/.pi/pipro/library/<meta.id>/<relPath> and upserts
  * an asset catalog entry. Returns whether library content changed.
  */
 export function harvestCandidate(

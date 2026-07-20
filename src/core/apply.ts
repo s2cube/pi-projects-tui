@@ -91,7 +91,7 @@ export async function applyPlan(opts: ApplyOptions): Promise<ApplyReport[]> {
           break;
         }
         case "copy-asset": {
-          const entryLibDir = path.join(paths.piprDir, action.assetDir);
+          const entryLibDir = path.join(paths.piproDir, action.assetDir);
           for (const rel of action.files) {
             const src = path.join(entryLibDir, rel);
             const dest = path.join(piDir, rel);

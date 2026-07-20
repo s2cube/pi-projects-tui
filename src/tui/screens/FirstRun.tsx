@@ -23,7 +23,7 @@ export function FirstRun({ paths, onDone }: { paths: Paths; onDone: () => void }
 
   return (
     <Review
-      title="Welcome to pipr! Import your current global pi setup into the catalog?"
+      title="Welcome to pipro! Import your current global pi setup into the catalog?"
       lines={candidates.map(
         (e) => `${e.id}  (${e.type})  categories: ${e.categories.join(", ")}`,
       )}

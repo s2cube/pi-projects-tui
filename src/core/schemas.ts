@@ -69,7 +69,7 @@ export const TemplatesSchema = z.object({
 });
 export type Templates = z.infer<typeof TemplatesSchema>;
 
-/** .pi/.pipr.json — files pipr owns in a project. Paths relative to .pi/ */
+/** .pi/.pipro.json — files pipro owns in a project. Paths relative to .pi/ */
 export const ManifestSchema = z.object({
   assets: z.record(z.array(z.string())).default({}),
   mcpKeys: z.array(z.string()).default([]),

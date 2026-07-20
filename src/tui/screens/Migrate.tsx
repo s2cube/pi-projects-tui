@@ -158,7 +158,7 @@ export function MigrateScreen({
               .map((i) => `move global MCP server "${i.id}" into template`),
             `template "${preview.template.name}" ← ${preview.template.entries.join(", ") || "(empty)"}`,
             ...preview.newEntries.map((e) => `new catalog entry "${e.id}"`),
-            `undo anytime with: pipr migrate --undo`,
+            `undo anytime with: pipro migrate --undo`,
           ]}
           onConfirm={() => setStep({ name: "applying", plan: step.plan })}
           onCancel={onExit}
@@ -189,8 +189,8 @@ export function MigrateScreen({
           />
           <Text>
             {step.failures.length === 0
-              ? "Migration complete. Run `pipr add` inside each project and pick the template."
-              : "Migration finished with failures — backup is intact, `pipr migrate --undo` restores it."}
+              ? "Migration complete. Run `pipro add` inside each project and pick the template."
+              : "Migration finished with failures — backup is intact, `pipro migrate --undo` restores it."}
           </Text>
         </ExitSoon>
       );

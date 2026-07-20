@@ -104,7 +104,7 @@ export function previewMigration(
   const template: Template = {
     id: slugForTemplateName(plan.templateName),
     name: plan.templateName,
-    description: "Created by pipr migrate",
+    description: "Created by pipro migrate",
     entries: local.map((i) => i.id),
   };
   const newEntries = local.filter((i) => !known.has(i.id)).map(entryForItem);
