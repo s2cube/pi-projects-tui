@@ -20,6 +20,14 @@ async function waitFor(predicate: () => boolean, timeoutMs = 5000) {
   }
 }
 
+async function skipSaveOffer(
+  lastFrame: () => string | undefined,
+  stdin: { write: (s: string) => void },
+) {
+  await waitFor(() => (lastFrame() ?? "").includes("Save this selection"));
+  stdin.write("n");
+}
+
 let ctx: TmpContext;
 let fake: FakePi;
 
@@ -146,6 +154,7 @@ describe("Flow", () => {
     expect(lastFrame()).toContain("2 selected");
     expect(lastFrame()).toContain("y apply · s save as preset · n cancel");
     stdin.write("y"); // apply
+    await skipSaveOffer(lastFrame, stdin);
     await waitFor(() => exitCode !== null);
     expect(exitCode).toBe(0);
     const settings = readJson(path.join(ctx.projectDir, ".pi", "settings.json"));
@@ -190,6 +199,7 @@ describe("Flow", () => {
     expect(lastFrame()).toContain("Remove package npm:alpha");
     expect(lastFrame()).toContain("never touched");
     stdin.write("y"); // apply
+    await skipSaveOffer(lastFrame, stdin);
     await waitFor(() => exitCode !== null);
     expect(exitCode).toBe(0);
     const settings = readJson(path.join(piDir, "settings.json"));
@@ -414,6 +424,7 @@ describe("Flow", () => {
     stdin.write("\r"); // keep defaults
     await tick();
     stdin.write("y"); // apply
+    await skipSaveOffer(lastFrame, stdin);
     await waitFor(() => exitCode !== null);
     expect(exitCode).toBe(0);
     const mcp = readJson(path.join(ctx.projectDir, ".pi", "mcp.json"));
@@ -618,6 +629,7 @@ describe("Flow", () => {
       handle.stdin.write("\r"); // keep defaults
       await tick();
       handle.stdin.write("y"); // apply
+      await skipSaveOffer(() => handle.lastFrame(), handle.stdin);
       await waitFor(() => (handle.lastFrame() ?? "").includes("ready") || (handle.lastFrame() ?? "").includes("Tip"));
       return handle;
     }
@@ -680,6 +692,7 @@ describe("Flow", () => {
     handle.stdin.write("\r"); // keep defaults
     await tick();
     handle.stdin.write("y"); // apply
+    await skipSaveOffer(() => handle.lastFrame(), handle.stdin);
     await waitFor(() => (handle.lastFrame() ?? "").includes("Tip"));
     expect(exitCode).toBeNull();
     await tick(200); // no auto-exit while the tip is showing
@@ -724,6 +737,7 @@ describe("Flow", () => {
     stdin.write("\r");
     await tick();
     stdin.write("y");
+    await skipSaveOffer(lastFrame, stdin);
     await waitFor(() => (lastFrame() ?? "").includes("ready"));
     expect(lastFrame()).not.toContain("Tip");
     ctx2.cleanup();
@@ -756,5 +770,70 @@ describe("Flow", () => {
     await waitFor(() => exitCode !== null);
     expect(lastFrame()).toContain("✗");
     expect(exitCode).toBe(1);
+  });
+});
+
+describe("save-offer after apply", () => {
+  it("asks to save the selection, and 'y' + name creates the preset", async () => {
+    saveCatalog(ctx.paths, fixtureCatalog(ctx.paths));
+    let exitCode: number | null = null;
+    const { lastFrame, stdin } = render(
+      <Flow
+        projectDir={ctx.projectDir}
+        paths={ctx.paths}
+        pi={piInfo()}
+        env={fake.env}
+        onExit={(c) => (exitCode = c)}
+      />,
+    );
+    await tick();
+    stdin.write(" "); // check first item (my-ext)
+    await tick();
+    stdin.write("\r"); // submit picker
+    await tick();
+    stdin.write("\r"); // keep defaults
+    await tick();
+    stdin.write("y"); // apply
+    await waitFor(() => (lastFrame() ?? "").includes("Save this selection"));
+    stdin.write("y");
+    await tick();
+    stdin.write("coding");
+    await tick();
+    stdin.write("\r");
+    await waitFor(() => exitCode !== null);
+    expect(exitCode).toBe(0);
+    const templates = loadTemplates(ctx.paths).templates;
+    expect(templates.find((t) => t.id === "coding")?.entries).toEqual(["my-ext"]);
+  });
+
+  it("does not ask when the selection matches an existing preset", async () => {
+    saveCatalog(ctx.paths, fixtureCatalog(ctx.paths));
+    saveTemplates(ctx.paths, {
+      templates: [{ id: "coding", name: "coding", description: "", entries: ["my-ext"] }],
+    });
+    let exitCode: number | null = null;
+    const { lastFrame, stdin } = render(
+      <Flow
+        projectDir={path.join(ctx.root, "fresh2")}
+        paths={ctx.paths}
+        pi={piInfo()}
+        env={fake.env}
+        onExit={(c) => (exitCode = c)}
+      />,
+    );
+    await tick();
+    stdin.write("\r"); // preset step: fresh pick is first — select preset instead
+    await tick();
+    // fresh pick selected -> picker with nothing checked; check my-ext to match preset
+    stdin.write(" ");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    stdin.write("\r"); // keep defaults
+    await tick();
+    stdin.write("y"); // apply
+    await waitFor(() => exitCode !== null);
+    expect(lastFrame()).not.toContain("Save this selection");
+    expect(exitCode).toBe(0);
   });
 });

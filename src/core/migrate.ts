@@ -38,7 +38,8 @@ function resourceBackupRel(item: MigrateItem): string {
 
 export interface MigratePlan {
   items: Array<MigrateItem & { choice: MigrateChoice }>;
-  templateName: string;
+  /** When set, local items are also bundled into a preset of this name. */
+  templateName?: string;
 }
 
 export function listGlobalItems(paths: Paths): MigrateItem[] {
@@ -175,8 +176,8 @@ export function previewMigration(
     .filter((i) => i.kind === "mcp" && i.choice === "keep")
     .map((i) => i.id);
   const template: Template = {
-    id: slugForTemplateName(plan.templateName),
-    name: plan.templateName,
+    id: slugForTemplateName(plan.templateName ?? "migrated"),
+    name: plan.templateName ?? "migrated",
     description: "Created by pipro migrate",
     entries: local.map((i) => i.id),
   };
@@ -272,7 +273,7 @@ export async function applyMigration(opts: ApplyMigrationOptions): Promise<Migra
   for (const entry of preview.newEntries) catalog = upsertEntry(catalog, entry);
   saveCatalog(paths, catalog);
   let templates = opts.templates;
-  if (preview.template.entries.length > 0) {
+  if (plan.templateName && preview.template.entries.length > 0) {
     const existing = opts.templates.templates.find((t) => t.id === preview.template.id);
     const merged: Template = existing
       ? {

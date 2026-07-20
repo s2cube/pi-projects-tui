@@ -80,7 +80,14 @@ type Step =
       settings: ProjectSettings;
       plan: PlanAction[];
     }
-  | { name: "applying"; plan: PlanAction[] }
+  | { name: "applying"; plan: PlanAction[]; checked: string[]; settings: ProjectSettings }
+  | { name: "save-offer"; reports: ApplyReport[]; checked: string[]; settings: ProjectSettings }
+  | {
+      name: "save-offer-name";
+      reports: ApplyReport[];
+      checked: string[];
+      settings: ProjectSettings;
+    }
   | { name: "receipt"; reports: ApplyReport[] }
   | { name: "nothing" }
   | { name: "aborted" };
@@ -294,6 +301,9 @@ function stepTitle(name: Step["name"]): string {
       return "review";
     case "applying":
       return "applying";
+    case "save-offer":
+    case "save-offer-name":
+      return "save preset";
     default:
       return name;
   }
@@ -390,7 +400,16 @@ export function Flow({
         env,
         onOutput: (line) => setOutputLines((prev) => [...prev.slice(-9), line]),
       });
-      if (!cancelled) setStep({ name: "receipt", reports });
+      if (cancelled) return;
+      const failed = reports.some((r) => r.status === "failed");
+      const matchesExistingPreset = loadTemplates(paths).templates.some(
+        (t) =>
+          t.entries.length === step.checked.length &&
+          new Set(t.entries).size === new Set([...t.entries, ...step.checked]).size,
+      );
+      if (!failed && step.checked.length > 0 && !matchesExistingPreset)
+        setStep({ name: "save-offer", reports, checked: step.checked, settings: step.settings });
+      else setStep({ name: "receipt", reports });
     })();
     return () => {
       cancelled = true;
@@ -831,7 +850,14 @@ export function Flow({
                   plan: step.plan,
                 }),
             }}
-            onYes={() => setStep({ name: "applying", plan: step.plan })}
+            onYes={() =>
+              setStep({
+                name: "applying",
+                plan: step.plan,
+                checked: step.checked,
+                settings: step.settings,
+              })
+            }
             onNo={() => setStep({ name: "aborted" })}
           />
         </>
@@ -862,6 +888,53 @@ export function Flow({
           onCancel={() =>
             setStep({ name: "review", checked: step.checked, settings: step.settings, plan: step.plan })
           }
+        />
+      );
+      break;
+    }
+
+    case "save-offer": {
+      content = (
+        <ConfirmLine
+          label="Save this selection as a preset for future projects (e.g. coding, office)?"
+          hint="y save · n skip"
+          onYes={() =>
+            setStep({
+              name: "save-offer-name",
+              reports: step.reports,
+              checked: step.checked,
+              settings: step.settings,
+            })
+          }
+          onNo={() => setStep({ name: "receipt", reports: step.reports })}
+          onEscape={() => setStep({ name: "receipt", reports: step.reports })}
+        />
+      );
+      break;
+    }
+
+    case "save-offer-name": {
+      content = (
+        <InlineField
+          label="preset name"
+          onSubmit={(name) => {
+            const trimmed = name.trim();
+            if (trimmed) {
+              const id = slug(trimmed);
+              const nextTemplates = upsertTemplate(templates, {
+                id,
+                name: trimmed,
+                description: "",
+                entries: step.checked,
+                settings: Object.keys(step.settings).length > 0 ? step.settings : undefined,
+              });
+              saveTemplates(paths, nextTemplates);
+              setTemplates(nextTemplates);
+              pushHistory("preset", trimmed);
+            }
+            setStep({ name: "receipt", reports: step.reports });
+          }}
+          onCancel={() => setStep({ name: "receipt", reports: step.reports })}
         />
       );
       break;

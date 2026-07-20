@@ -133,8 +133,8 @@ export function previewMigration(plan, _paths, catalog) {
         .filter((i) => i.kind === "mcp" && i.choice === "keep")
         .map((i) => i.id);
     const template = {
-        id: slugForTemplateName(plan.templateName),
-        name: plan.templateName,
+        id: slugForTemplateName(plan.templateName ?? "migrated"),
+        name: plan.templateName ?? "migrated",
         description: "Created by pipro migrate",
         entries: local.map((i) => i.id),
     };
@@ -205,7 +205,7 @@ export async function applyMigration(opts) {
         catalog = upsertEntry(catalog, entry);
     saveCatalog(paths, catalog);
     let templates = opts.templates;
-    if (preview.template.entries.length > 0) {
+    if (plan.templateName && preview.template.entries.length > 0) {
         const existing = opts.templates.templates.find((t) => t.id === preview.template.id);
         const merged = existing
             ? {

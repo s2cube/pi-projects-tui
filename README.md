@@ -21,7 +21,7 @@ On first run pipro offers to import your current global pi packages and MCP serv
 |---|---|
 | `pipro` | Set up (or update) the current directory's `.pi/` config |
 | `pipro <dir>` | Same, targeting `<dir>` instead of the current directory (created if missing) |
-| `pipro migrate` | Move global pi config into a per-project preset — packages, MCP servers, AND loose extensions/skills/prompts/themes/agents files; choose keep/local/drop per item (backup taken first) |
+| `pipro migrate` | Empty your global pi config into your reusable collection — packages, MCP servers, and every loose extension/skill/prompt/theme (everything defaults to moving; backup taken first) |
 | `pipro undo` | Restore the latest migration backup, non-interactively |
 
 ## A flow, start to finish
@@ -49,7 +49,7 @@ my-app ready — run `pi` inside it.
 
 In the picker, type `/` to filter by name, and use `f` to toggle a favourite, `e` to edit a name/description, or `d` to remove an entry from your collection, right from the list. On later runs in the same project, pipro pre-checks whatever's already installed — tick to add, untick to remove.
 
-If you have saved presets, pipro offers to start from one before opening the picker; presets can be saved from the review screen (`s`) and deleted from the preset list.
+If you have saved presets, pipro offers to start from one before opening the picker; pipro asks after each successful setup whether to save the combo as a preset (e.g. coding, office); `s` on the review screen does the same, and presets are deleted from the preset list.
 
 ## How it works
 

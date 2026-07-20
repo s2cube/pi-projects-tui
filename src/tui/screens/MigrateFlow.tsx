@@ -21,7 +21,6 @@ const CYCLE: MigrateChoice[] = ["keep", "local", "drop"];
 type Step =
   | { name: "nothing" }
   | { name: "choose" }
-  | { name: "name"; choices: MigrateChoice[] }
   | { name: "review"; plan: MigratePlan }
   | { name: "applying"; plan: MigratePlan }
   | { name: "receipt"; backupDir: string; failures: string[] }
@@ -65,7 +64,7 @@ function Receipt({
       <Text>
         {failed
           ? "Some steps failed — re-run to retry."
-          : "Migration complete. Run `pipro` inside a project and pick the preset."}
+          : "Migration complete. Everything moved is in your collection — run `pipro` in a project to pick what it needs, and save combos as presets from there."}
       </Text>
     </Box>
   );
@@ -83,7 +82,7 @@ export function MigrateFlow({
   onExit: (code: number) => void;
 }) {
   const [items] = useState<MigrateItem[]>(() => listGlobalItems(paths));
-  const [choices, setChoices] = useState<MigrateChoice[]>(() => items.map(() => "keep"));
+  const [choices, setChoices] = useState<MigrateChoice[]>(() => items.map(() => "local"));
   const [cursor, setCursor] = useState(0);
   const [step, setStep] = useState<Step>(() =>
     items.length === 0 ? { name: "nothing" } : { name: "choose" },
@@ -110,16 +109,10 @@ export function MigrateFlow({
         const drop = choices.filter((c) => c === "drop").length;
         const keep = choices.filter((c) => c === "keep").length;
         pushHistory("choices", `${local} local, ${drop} drop, ${keep} keep`);
-        if (local === 0) {
-          // Nothing moves into a preset — skip the name question entirely.
-          setStep({
-            name: "review",
-            plan: {
-              templateName: "unused",
-              items: items.map((item, i) => ({ ...item, choice: choices[i] })),
-            },
-          });
-        } else setStep({ name: "name", choices });
+        setStep({
+          name: "review",
+          plan: { items: items.map((item, i) => ({ ...item, choice: choices[i] })) },
+        });
       } else if (key.escape) setStep({ name: "aborted" });
     },
     { isActive: step.name === "choose" },
@@ -180,7 +173,10 @@ export function MigrateFlow({
       content = (
         <>
           <Gutter>
-            <Text dimColor>space cycles keep/local/drop · enter continue · esc cancel</Text>
+            <Text dimColor>
+              everything defaults to local (moves into your collection) · space cycles
+              local/drop/keep · enter continue · esc cancel
+            </Text>
           </Gutter>
           {items.map((item, i) => (
             <Box key={item.kind + item.id}>
@@ -201,26 +197,6 @@ export function MigrateFlow({
       break;
     }
 
-    case "name": {
-      content = (
-        <InlineField
-          label="Preset name"
-          initial="my-defaults"
-          onSubmit={(value) => {
-            const templateName = value.trim() || "my-defaults";
-            pushHistory("preset", templateName);
-            const plan: MigratePlan = {
-              templateName,
-              items: items.map((item, i) => ({ ...item, choice: step.choices[i] })),
-            };
-            setStep({ name: "review", plan });
-          }}
-          onCancel={() => setStep({ name: "choose" })}
-        />
-      );
-      break;
-    }
-
     case "review": {
       const preview = previewMigration(step.plan, paths, loadCatalog(paths));
       const movedOrDroppedMcpItems = step.plan.items.filter(
@@ -232,7 +208,9 @@ export function MigrateFlow({
       const removes = [
         ...preview.removedSources.map((s) => `pi remove ${s}`),
         ...movedOrDroppedMcpItems.map((i) =>
-          i.choice === "local" ? `mcp:${i.id} (moves into preset)` : `mcp:${i.id} (dropped)`,
+          i.choice === "local"
+            ? `mcp:${i.id} (moves into your collection)`
+            : `mcp:${i.id} (dropped)`,
         ),
         ...movedOrDroppedResources.map((i) =>
           i.choice === "local"
@@ -240,12 +218,7 @@ export function MigrateFlow({
             : `${i.label} (dropped)`,
         ),
       ];
-      const adds = [
-        ...preview.newEntries.map((e) => `${e.name} → your collection`),
-        ...(preview.template.entries.length > 0
-          ? [`preset "${preview.template.name}" ← ${preview.template.entries.join(", ")}`]
-          : []),
-      ];
+      const adds = preview.newEntries.map((e) => `${e.name} → your collection`);
       const notes = ["backup taken first", "undo anytime: pipro undo"];
       content = (
         <>

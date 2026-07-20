@@ -32,23 +32,23 @@ function piInfo() {
 }
 
 describe("MigrateFlow", () => {
-  it("renders global items with [keep] and cycles the choice with space", async () => {
+  it("defaults every item to [local] and cycles the choice with space", async () => {
     writeJson(ctx.paths.globalSettingsFile, { packages: ["npm:pi-subagents"] });
     const { lastFrame, stdin } = render(
       <MigrateFlow paths={ctx.paths} pi={piInfo()} env={fake.env} onExit={() => {}} />,
     );
     await tick();
     expect(lastFrame()).toContain("npm:pi-subagents");
-    expect(lastFrame()).toContain("[keep]");
-    stdin.write(" ");
-    await tick();
     expect(lastFrame()).toContain("[local]");
     stdin.write(" ");
     await tick();
     expect(lastFrame()).toContain("[drop]");
+    stdin.write(" ");
+    await tick();
+    expect(lastFrame()).toContain("[keep]");
   });
 
-  it("walks choose -> name -> review -> apply: pi remove under -, preset under +, backup + templates written, exit 0", async () => {
+  it("walks choose -> review -> apply with no preset question: pi remove under -, entry into collection, backup written, no preset created, exit 0", async () => {
     writeJson(ctx.paths.globalSettingsFile, { packages: ["npm:pi-subagents"] });
     let exitCode: number | null = null;
     const { lastFrame, stdin } = render(
@@ -60,17 +60,13 @@ describe("MigrateFlow", () => {
       />,
     );
     await tick();
-    stdin.write(" "); // keep -> local (so it gets removed from global + moved into a preset)
+    expect(lastFrame()).toContain("[local]"); // default
+    stdin.write("\r"); // enter -> straight to review
     await tick();
-    expect(lastFrame()).toContain("[local]");
-    stdin.write("\r"); // enter -> name field
-    await tick();
-    expect(lastFrame()).toContain("Preset name");
-    expect(lastFrame()).toContain("my-defaults");
-    stdin.write("\r"); // accept default name
-    await tick();
+    expect(lastFrame()).not.toContain("Preset name");
     expect(lastFrame()).toContain("− pi remove npm:pi-subagents");
-    expect(lastFrame()).toContain('+ preset "my-defaults"');
+    expect(lastFrame()).toContain("pi-subagents → your collection");
+    expect(lastFrame()).not.toContain('preset "');
     stdin.write("y"); // apply
     await waitFor(() => exitCode !== null);
     expect(exitCode).toBe(0);
@@ -81,16 +77,15 @@ describe("MigrateFlow", () => {
     ).toBe(true);
 
     expect(fs.existsSync(ctx.paths.backupsDir)).toBe(true);
-    const backups = fs.readdirSync(ctx.paths.backupsDir);
-    expect(backups.length).toBeGreaterThan(0);
+    expect(fs.readdirSync(ctx.paths.backupsDir).length).toBeGreaterThan(0);
 
-    const templates = readJson(ctx.paths.templatesFile);
-    const preset = templates.templates.find((t: any) => t.name === "my-defaults");
-    expect(preset).toBeTruthy();
-    expect(preset.entries.length).toBeGreaterThan(0);
+    // migrate never creates presets — those are made from the project flow
+    expect(fs.existsSync(ctx.paths.templatesFile)).toBe(false);
+    const catalog = readJson(ctx.paths.catalogFile);
+    expect(catalog.entries.some((e: any) => e.id === "pi-subagents")).toBe(true);
   });
 
-  it("cycling an mcp item to [local] shows '(moves into preset)' under removes, and apply moves it out of global mcp.json into the preset", async () => {
+  it("an mcp item defaulting to [local] shows '(moves into your collection)' and apply moves it out of global mcp.json into the collection", async () => {
     writeJson(ctx.paths.globalMcpFile, {
       mcpServers: { wigolo: { command: "npx", args: ["-y", "wigolo"] } },
     });
@@ -105,14 +100,10 @@ describe("MigrateFlow", () => {
     );
     await tick();
     expect(lastFrame()).toContain("mcp:wigolo");
-    stdin.write(" "); // keep -> local
-    await tick();
     expect(lastFrame()).toContain("[local]");
-    stdin.write("\r"); // enter -> name field
+    stdin.write("\r"); // enter -> review
     await tick();
-    stdin.write("\r"); // accept default name
-    await tick();
-    expect(lastFrame()).toContain("mcp:wigolo (moves into preset)");
+    expect(lastFrame()).toContain("mcp:wigolo (moves into your collection)");
     stdin.write("y"); // apply
     await waitFor(() => exitCode !== null);
     expect(exitCode).toBe(0);
@@ -120,10 +111,8 @@ describe("MigrateFlow", () => {
     const mcp = readJson(ctx.paths.globalMcpFile);
     expect(mcp.mcpServers.wigolo).toBeUndefined();
 
-    const templates = readJson(ctx.paths.templatesFile);
-    const preset = templates.templates.find((t: any) => t.name === "my-defaults");
-    expect(preset).toBeTruthy();
-    expect(preset.entries).toContain("wigolo");
+    const catalog = readJson(ctx.paths.catalogFile);
+    expect(catalog.entries.some((e: any) => e.id === "wigolo" && e.type === "mcp")).toBe(true);
   });
 
   it("says nothing to migrate when global pi config has no packages or MCP servers", async () => {

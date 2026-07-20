@@ -4,7 +4,6 @@ import { Box, Text, useInput } from "ink";
 import { applyMigration, listGlobalItems, previewMigration, } from "../../core/migrate.js";
 import { loadCatalog, loadTemplates } from "../../core/store.js";
 import { StepHeader, StepDone, ReceiptLine, Gutter } from "../components/steps.js";
-import { InlineField } from "../components/InlineField.js";
 import { ConfirmLine } from "../components/ConfirmLine.js";
 import { PlanLines } from "../components/PlanLines.js";
 const CYCLE = ["keep", "local", "drop"];
@@ -26,11 +25,11 @@ function Receipt({ backupDir, failures, onExit, }) {
     }, []);
     return (_jsxs(Box, { flexDirection: "column", children: [_jsx(StepHeader, { title: "receipt" }), _jsx(ReceiptLine, { status: "done", label: `Backup saved to ${backupDir}` }), failures.map((f, i) => (_jsx(ReceiptLine, { status: "failed", label: f }, i))), _jsx(Text, { children: failed
                     ? "Some steps failed — re-run to retry."
-                    : "Migration complete. Run `pipro` inside a project and pick the preset." })] }));
+                    : "Migration complete. Everything moved is in your collection — run `pipro` in a project to pick what it needs, and save combos as presets from there." })] }));
 }
 export function MigrateFlow({ paths, pi, env, onExit, }) {
     const [items] = useState(() => listGlobalItems(paths));
-    const [choices, setChoices] = useState(() => items.map(() => "keep"));
+    const [choices, setChoices] = useState(() => items.map(() => "local"));
     const [cursor, setCursor] = useState(0);
     const [step, setStep] = useState(() => items.length === 0 ? { name: "nothing" } : { name: "choose" });
     const [outputLines, setOutputLines] = useState([]);
@@ -50,18 +49,10 @@ export function MigrateFlow({ paths, pi, env, onExit, }) {
             const drop = choices.filter((c) => c === "drop").length;
             const keep = choices.filter((c) => c === "keep").length;
             pushHistory("choices", `${local} local, ${drop} drop, ${keep} keep`);
-            if (local === 0) {
-                // Nothing moves into a preset — skip the name question entirely.
-                setStep({
-                    name: "review",
-                    plan: {
-                        templateName: "unused",
-                        items: items.map((item, i) => ({ ...item, choice: choices[i] })),
-                    },
-                });
-            }
-            else
-                setStep({ name: "name", choices });
+            setStep({
+                name: "review",
+                plan: { items: items.map((item, i) => ({ ...item, choice: choices[i] })) },
+            });
         }
         else if (key.escape)
             setStep({ name: "aborted" });
@@ -107,19 +98,7 @@ export function MigrateFlow({ paths, pi, env, onExit, }) {
     let content;
     switch (step.name) {
         case "choose": {
-            content = (_jsxs(_Fragment, { children: [_jsx(Gutter, { children: _jsx(Text, { dimColor: true, children: "space cycles keep/local/drop \u00B7 enter continue \u00B7 esc cancel" }) }), items.map((item, i) => (_jsxs(Box, { children: [_jsxs(Text, { color: i === cursor ? "cyan" : undefined, children: [i === cursor ? "❯ " : "  ", item.label, " "] }), _jsxs(Text, { color: choices[i] === "local" ? "green" : choices[i] === "drop" ? "red" : undefined, dimColor: choices[i] === "keep", children: ["[", choices[i], "]"] })] }, item.kind + item.id)))] }));
-            break;
-        }
-        case "name": {
-            content = (_jsx(InlineField, { label: "Preset name", initial: "my-defaults", onSubmit: (value) => {
-                    const templateName = value.trim() || "my-defaults";
-                    pushHistory("preset", templateName);
-                    const plan = {
-                        templateName,
-                        items: items.map((item, i) => ({ ...item, choice: step.choices[i] })),
-                    };
-                    setStep({ name: "review", plan });
-                }, onCancel: () => setStep({ name: "choose" }) }));
+            content = (_jsxs(_Fragment, { children: [_jsx(Gutter, { children: _jsx(Text, { dimColor: true, children: "everything defaults to local (moves into your collection) \u00B7 space cycles local/drop/keep \u00B7 enter continue \u00B7 esc cancel" }) }), items.map((item, i) => (_jsxs(Box, { children: [_jsxs(Text, { color: i === cursor ? "cyan" : undefined, children: [i === cursor ? "❯ " : "  ", item.label, " "] }), _jsxs(Text, { color: choices[i] === "local" ? "green" : choices[i] === "drop" ? "red" : undefined, dimColor: choices[i] === "keep", children: ["[", choices[i], "]"] })] }, item.kind + item.id)))] }));
             break;
         }
         case "review": {
@@ -128,17 +107,14 @@ export function MigrateFlow({ paths, pi, env, onExit, }) {
             const movedOrDroppedResources = step.plan.items.filter((i) => i.kind === "resource" && i.choice !== "keep");
             const removes = [
                 ...preview.removedSources.map((s) => `pi remove ${s}`),
-                ...movedOrDroppedMcpItems.map((i) => i.choice === "local" ? `mcp:${i.id} (moves into preset)` : `mcp:${i.id} (dropped)`),
+                ...movedOrDroppedMcpItems.map((i) => i.choice === "local"
+                    ? `mcp:${i.id} (moves into your collection)`
+                    : `mcp:${i.id} (dropped)`),
                 ...movedOrDroppedResources.map((i) => i.choice === "local"
                     ? `${i.label} (moves into your collection)`
                     : `${i.label} (dropped)`),
             ];
-            const adds = [
-                ...preview.newEntries.map((e) => `${e.name} → your collection`),
-                ...(preview.template.entries.length > 0
-                    ? [`preset "${preview.template.name}" ← ${preview.template.entries.join(", ")}`]
-                    : []),
-            ];
+            const adds = preview.newEntries.map((e) => `${e.name} → your collection`);
             const notes = ["backup taken first", "undo anytime: pipro undo"];
             content = (_jsxs(_Fragment, { children: [_jsx(PlanLines, { adds: adds, removes: removes, notes: notes }), _jsx(ConfirmLine, { label: "Apply this migration?", onYes: () => setStep({ name: "applying", plan: step.plan }), onNo: () => setStep({ name: "aborted" }), onEscape: () => setStep({ name: "aborted" }) })] }));
             break;
