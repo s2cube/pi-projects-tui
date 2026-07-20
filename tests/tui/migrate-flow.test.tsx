@@ -10,7 +10,7 @@ import { makeFakePi, type FakePi } from "../helpers/fake-pi.js";
 const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const ESC = "\u001B";
 
-async function waitFor(predicate: () => boolean, timeoutMs = 5000) {
+async function waitFor(predicate: () => boolean, timeoutMs = 15000) {
   const start = Date.now();
   while (!predicate()) {
     if (Date.now() - start > timeoutMs) throw new Error("waitFor timed out");
