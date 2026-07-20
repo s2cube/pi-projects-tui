@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import React from "react";
 import { render } from "ink";
 import { getPaths } from "./core/paths.js";
@@ -119,7 +120,27 @@ async function main(): Promise<void> {
 }
 
 // Only auto-run when this module is the process entry point (not when imported by tests).
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Compare via pathToFileURL rather than a raw `file://` template — a plain
+// template mishandles spaces and other characters that need URL-encoding in
+// the path (e.g. an install under "/opt/my app/dist/bin.js"), silently
+// failing the entry-point check and turning the CLI into a no-op. Also
+// realpath argv[1] before comparing: Node resolves symlinks when computing
+// import.meta.url for the entry module, so an unresolved argv[1] (e.g. under
+// macOS's /tmp -> /private/tmp, or any symlinked install path) would mismatch
+// otherwise.
+function isEntryPoint(): boolean {
+  if (!process.argv[1]) return false;
+  let resolved = process.argv[1];
+  try {
+    resolved = fs.realpathSync(process.argv[1]);
+  } catch {
+    // argv[1] not resolvable (unlikely for the running script) — fall back
+    // to the unresolved path rather than failing closed.
+  }
+  return import.meta.url === pathToFileURL(resolved).href;
+}
+
+if (isEntryPoint()) {
   main().catch((err) => {
     if (err instanceof ConfigError) console.error(err.message);
     else console.error(err);
