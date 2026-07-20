@@ -5,7 +5,7 @@ import { runPi, type PiInfo } from "./pi-cli.js";
 import { PiSettingsSchema, McpFileSchema } from "./schemas.js";
 import type { Catalog, CatalogEntry, McpServer, Template, Templates } from "./schemas.js";
 import { saveCatalog, saveTemplates, upsertEntry, upsertTemplate, writeJsonAtomic } from "./store.js";
-import { guessCategories, slugForSource } from "./seed.js";
+import { slugForSource } from "./seed.js";
 import { copyRecursive, RESOURCE_DIRS } from "./harvest.js";
 
 export type MigrateChoice = "keep" | "local" | "drop";
@@ -126,7 +126,7 @@ function entryForItem(item: MigrateItem): CatalogEntry {
       type: "package",
       name: item.id,
       description: "",
-      categories: guessCategories(item.id),
+      categories: ["packages"],
       favourite: false,
       source: item.source!,
     };
@@ -147,7 +147,7 @@ function entryForItem(item: MigrateItem): CatalogEntry {
     type: "mcp",
     name: item.id,
     description: "",
-    categories: guessCategories(item.id),
+    categories: ["mcp"],
     favourite: false,
     mcp: item.mcp!,
   };

@@ -1,6 +1,6 @@
 {
   "name": "@skmr/pipro",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Per-project config manager and project wizard for the pi coding agent",
   "type": "module",
   "license": "MIT",

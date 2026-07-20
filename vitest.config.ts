@@ -5,7 +5,7 @@ export default defineConfig({
     include: ["tests/**/*.test.ts", "tests/**/*.test.tsx"],
     passWithNoTests: true,
     environment: "node",
-    testTimeout: 20000,
+    testTimeout: 60000,
   },
   esbuild: {
     jsx: "automatic",

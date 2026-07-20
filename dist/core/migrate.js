@@ -3,7 +3,7 @@ import path from "node:path";
 import { runPi } from "./pi-cli.js";
 import { PiSettingsSchema, McpFileSchema } from "./schemas.js";
 import { saveCatalog, saveTemplates, upsertEntry, upsertTemplate, writeJsonAtomic } from "./store.js";
-import { guessCategories, slugForSource } from "./seed.js";
+import { slugForSource } from "./seed.js";
 import { copyRecursive, RESOURCE_DIRS } from "./harvest.js";
 /** Absolute on-disk path of a resource item. */
 function resourceAbsPath(paths, item) {
@@ -91,7 +91,7 @@ function entryForItem(item) {
             type: "package",
             name: item.id,
             description: "",
-            categories: guessCategories(item.id),
+            categories: ["packages"],
             favourite: false,
             source: item.source,
         };
@@ -112,7 +112,7 @@ function entryForItem(item) {
         type: "mcp",
         name: item.id,
         description: "",
-        categories: guessCategories(item.id),
+        categories: ["mcp"],
         favourite: false,
         mcp: item.mcp,
     };

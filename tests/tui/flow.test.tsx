@@ -617,17 +617,23 @@ describe("Flow", () => {
       const handle = render(
         <Flow projectDir={projectDir} paths={ctx.paths} pi={piInfo()} env={fake.env} onExit={onExit} />,
       );
-      await tick();
+      // Frame-driven (not blind ticks): cold CI runners can take longer than a
+      // fixed tick to mount each step, which silently drops keystrokes.
+      await waitFor(() => (handle.lastFrame() ?? "").includes("space toggle"));
+      await tick(); // settle: let Ink attach the new step's input handler
       handle.stdin.write(DOWN); // my-ext -> wigolo
       await tick();
       handle.stdin.write(DOWN); // wigolo -> alpha
       await tick();
       handle.stdin.write(" "); // check alpha
-      await tick();
+      await waitFor(() => (handle.lastFrame() ?? "").includes("[x]"));
+      await tick(); // settle: let Ink attach the new step's input handler
       handle.stdin.write("\r"); // submit picker
-      await tick();
+      await waitFor(() => (handle.lastFrame() ?? "").includes("Model defaults"));
+      await tick(); // settle: let Ink attach the new step's input handler
       handle.stdin.write("\r"); // keep defaults
-      await tick();
+      await waitFor(() => (handle.lastFrame() ?? "").includes("Apply these changes?"));
+      await tick(); // settle: let Ink attach the new step's input handler
       handle.stdin.write("y"); // apply
       await skipSaveOffer(() => handle.lastFrame(), handle.stdin);
       await waitFor(() => (handle.lastFrame() ?? "").includes("ready") || (handle.lastFrame() ?? "").includes("Tip"));
@@ -680,17 +686,21 @@ describe("Flow", () => {
         }}
       />,
     );
-    await tick();
+    await waitFor(() => (handle.lastFrame() ?? "").includes("space toggle"));
+    await tick(); // settle: let Ink attach the new step's input handler
     handle.stdin.write(DOWN); // my-ext -> wigolo
     await tick();
     handle.stdin.write(DOWN); // wigolo -> alpha
     await tick();
     handle.stdin.write(" "); // check alpha
-    await tick();
+    await waitFor(() => (handle.lastFrame() ?? "").includes("[x]"));
+    await tick(); // settle: let Ink attach the new step's input handler
     handle.stdin.write("\r"); // submit picker
-    await tick();
+    await waitFor(() => (handle.lastFrame() ?? "").includes("Model defaults"));
+    await tick(); // settle: let Ink attach the new step's input handler
     handle.stdin.write("\r"); // keep defaults
-    await tick();
+    await waitFor(() => (handle.lastFrame() ?? "").includes("Apply these changes?"));
+    await tick(); // settle: let Ink attach the new step's input handler
     handle.stdin.write("y"); // apply
     await skipSaveOffer(() => handle.lastFrame(), handle.stdin);
     await waitFor(() => (handle.lastFrame() ?? "").includes("Tip"));
@@ -725,17 +735,21 @@ describe("Flow", () => {
         onExit={() => {}}
       />,
     );
-    await tick();
+    await waitFor(() => (lastFrame() ?? "").includes("space toggle"));
+    await tick(); // settle: let Ink attach the new step's input handler
     stdin.write(DOWN);
     await tick();
     stdin.write(DOWN);
     await tick();
     stdin.write(" ");
-    await tick();
+    await waitFor(() => (lastFrame() ?? "").includes("[x]"));
+    await tick(); // settle: let Ink attach the new step's input handler
     stdin.write("\r");
-    await tick();
+    await waitFor(() => (lastFrame() ?? "").includes("Model defaults"));
+    await tick(); // settle: let Ink attach the new step's input handler
     stdin.write("\r");
-    await tick();
+    await waitFor(() => (lastFrame() ?? "").includes("Apply these changes?"));
+    await tick(); // settle: let Ink attach the new step's input handler
     stdin.write("y");
     await skipSaveOffer(lastFrame, stdin);
     await waitFor(() => (lastFrame() ?? "").includes("ready"));

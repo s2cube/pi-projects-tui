@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Text, useInput } from "ink";
 import fs from "node:fs";
 import path from "node:path";
-import { seedCandidates, applySeed, slugForSource, guessCategories } from "../../core/seed.js";
+import { seedCandidates, applySeed, slugForSource } from "../../core/seed.js";
 import { findHarvestCandidates, harvestCandidate, } from "../../core/harvest.js";
 import { loadCatalog, saveCatalog, upsertEntry, removeEntry, loadTemplates, saveTemplates, upsertTemplate, removeTemplate, } from "../../core/store.js";
 import { matchProjectToCatalog, computePlan, describeAction, } from "../../core/plan.js";
@@ -447,7 +447,7 @@ export function Flow({ projectDir, paths, pi, env, fetchFn, onExit, }) {
                         type: "package",
                         name: pkg.name,
                         description: pkg.description,
-                        categories: guessCategories(pkg.name),
+                        categories: ["packages"],
                         favourite: false,
                         source: `npm:${pkg.name}`,
                     };
@@ -480,7 +480,7 @@ export function Flow({ projectDir, paths, pi, env, fetchFn, onExit, }) {
                                     type: "mcp",
                                     name: key,
                                     description: "",
-                                    categories: guessCategories(key),
+                                    categories: ["mcp"],
                                     favourite: false,
                                     mcp: config,
                                 });
@@ -497,7 +497,7 @@ export function Flow({ projectDir, paths, pi, env, fetchFn, onExit, }) {
                                 type: "mcp",
                                 name: key,
                                 description: "",
-                                categories: guessCategories(key),
+                                categories: ["mcp"],
                                 favourite: false,
                                 mcp: { command, args },
                             });

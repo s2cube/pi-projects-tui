@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Paths } from "../../core/paths.js";
 import type { PiInfo } from "../../core/pi-cli.js";
-import { seedCandidates, applySeed, slugForSource, guessCategories } from "../../core/seed.js";
+import { seedCandidates, applySeed, slugForSource } from "../../core/seed.js";
 import {
   findHarvestCandidates,
   harvestCandidate,
@@ -711,7 +711,7 @@ export function Flow({
               type: "package",
               name: pkg.name,
               description: pkg.description,
-              categories: guessCategories(pkg.name),
+              categories: ["packages"],
               favourite: false,
               source: `npm:${pkg.name}`,
             };
@@ -749,7 +749,7 @@ export function Flow({
                     type: "mcp",
                     name: key,
                     description: "",
-                    categories: guessCategories(key),
+                    categories: ["mcp"],
                     favourite: false,
                     mcp: config,
                   });
@@ -764,7 +764,7 @@ export function Flow({
                   type: "mcp",
                   name: key,
                   description: "",
-                  categories: guessCategories(key),
+                  categories: ["mcp"],
                   favourite: false,
                   mcp: { command, args },
                 });

@@ -3,23 +3,6 @@ import type { Paths } from "./paths.js";
 import { PiSettingsSchema, McpFileSchema, type Catalog, type CatalogEntry } from "./schemas.js";
 import { saveCatalog, upsertEntry } from "./store.js";
 
-const CATEGORY_RULES: Array<[RegExp, string[]]> = [
-  [/subagent|agent/, ["agents", "orchestration"]],
-  [/rewind|session|checkpoint/, ["session-tools"]],
-  [/mcp/, ["mcp"]],
-  [/olium|tui|\bui\b|theme/, ["ui"]],
-  [/wigolo|search|web|crawl/, ["web", "search"]],
-  [/skill/, ["skills"]],
-  [/prompt/, ["prompts"]],
-];
-
-export function guessCategories(name: string): string[] {
-  for (const [pattern, categories] of CATEGORY_RULES) {
-    if (pattern.test(name.toLowerCase())) return categories;
-  }
-  return ["misc"];
-}
-
 /** "npm:@scope/name" → "name"; "npm:pi-foo" → "pi-foo"; git/path sources → last segment. */
 export function slugForSource(source: string): string {
   let s = source.replace(/^npm:/, "").replace(/^git:/, "");
@@ -57,7 +40,7 @@ export function seedCandidates(paths: Paths, catalog: Catalog): CatalogEntry[] {
       type: "package",
       name: id,
       description: "",
-      categories: guessCategories(id),
+      categories: ["packages"],
       favourite: false,
       source,
     });
@@ -73,7 +56,7 @@ export function seedCandidates(paths: Paths, catalog: Catalog): CatalogEntry[] {
       type: "mcp",
       name: key,
       description: "",
-      categories: guessCategories(key),
+      categories: ["mcp"],
       favourite: false,
       mcp: config,
     });

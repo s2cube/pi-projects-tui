@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { guessCategories, seedCandidates, applySeed } from "../../src/core/seed.js";
+import { seedCandidates, applySeed } from "../../src/core/seed.js";
 import { loadCatalog } from "../../src/core/store.js";
 import { makeTmpPaths, writeJson, type TmpContext } from "../helpers/tmp.js";
 
@@ -21,18 +21,6 @@ beforeEach(() => {
 });
 afterEach(() => ctx.cleanup());
 
-describe("guessCategories", () => {
-  it("maps known keywords", () => {
-    expect(guessCategories("pi-subagents")).toEqual(["agents", "orchestration"]);
-    expect(guessCategories("pi-rewind")).toEqual(["session-tools"]);
-    expect(guessCategories("pi-mcp-adapter")).toEqual(["mcp"]);
-    expect(guessCategories("piolium")).toEqual(["ui"]);
-    expect(guessCategories("wigolo")).toEqual(["web", "search"]);
-    expect(guessCategories("my-skills-pack")).toEqual(["skills"]);
-    expect(guessCategories("whatever")).toEqual(["misc"]);
-  });
-});
-
 describe("seedCandidates", () => {
   it("builds entries from global settings and mcp.json with slugged ids", () => {
     const entries = seedCandidates(ctx.paths, { entries: [] });
@@ -47,7 +35,7 @@ describe("seedCandidates", () => {
     const sub = entries.find((e) => e.id === "pi-subagents")!;
     expect(sub.type).toBe("package");
     expect(sub.source).toBe("npm:pi-subagents");
-    expect(sub.categories).toEqual(["agents", "orchestration"]);
+    expect(sub.categories).toEqual(["packages"]);
     const wig = entries.find((e) => e.id === "wigolo")!;
     expect(wig.type).toBe("mcp");
     expect(wig.mcp).toEqual({ command: "npx", args: ["-y", "wigolo"], directTools: true });
