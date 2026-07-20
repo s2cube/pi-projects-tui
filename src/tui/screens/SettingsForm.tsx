@@ -29,7 +29,7 @@ export function SettingsForm({
       {step === "provider" ? (
         <TextField
           key="provider"
-          label="Default provider"
+          label="provider"
           initial={initial.defaultProvider ?? ""}
           placeholder="e.g. openai-codex"
           onCancel={onCancel}
@@ -41,7 +41,7 @@ export function SettingsForm({
       ) : step === "model" ? (
         <TextField
           key="model"
-          label="Default model"
+          label="model"
           initial={initial.defaultModel ?? ""}
           placeholder="e.g. gpt-5.6-sol"
           onCancel={onCancel}
@@ -53,7 +53,7 @@ export function SettingsForm({
       ) : (
         <TextField
           key="thinking"
-          label={`Thinking level (${THINKING_LEVELS.join("/")})`}
+          label={`thinking (${THINKING_LEVELS.join("/")})`}
           initial={initial.defaultThinkingLevel ?? ""}
           onCancel={onCancel}
           onSubmit={(v) => {

@@ -4,7 +4,7 @@ A TUI for managing **per-project [pi coding agent](https://github.com/badlogic/p
 
 ## Why
 
-pi supports global config (`~/.pi/agent/`) and per-project config (`.pi/` in a project). Global config bleeds into every project; per-project config means remembering package names and hand-editing JSON. pipro gives you a curated **catalog** of your extensions, packages, MCP servers, and harvested project files — with categories, descriptions, and favourites — plus **templates**, so setting up a project is a checkbox wizard instead of an act of memory.
+pi supports global config (`~/.pi/agent/`) and per-project config (`.pi/` in a project). Global config bleeds into every project; per-project config means remembering package names and hand-editing JSON. pipro gives you a curated **collection** of your extensions, packages, MCP servers, and harvested project files — with categories, descriptions, and favourites — plus **presets**, so setting up a project is a checkbox flow instead of an act of memory.
 
 ## Install
 
@@ -12,25 +12,48 @@ pi supports global config (`~/.pi/agent/`) and per-project config (`.pi/` in a p
 npm install -g pipro    # needs Node >= 20 and pi >= 0.80
 ```
 
-On first run pipro offers to import your current global pi packages and MCP servers into the catalog, with auto-guessed categories you can edit.
+On first run pipro offers to import your current global pi packages and MCP servers into your collection, with auto-guessed categories you can edit.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `pipro` | Home menu |
-| `pipro new <dir>` | Create a project dir with a `.pi/` config: pick a template or go à la carte, tick packages/MCPs/assets, set model defaults, review, apply |
-| `pipro add` | Re-run the wizard in an existing project — pre-checked with what's installed; tick to add, untick to remove |
-| `pipro harvest` | Found yourself writing an extension or skill inside a project? Harvest copies it into your catalog so every future project can use it |
-| `pipro catalog` | Browse/edit entries, mark favourites, add manually, or search npm (`pi-package` keyword) |
-| `pipro template` | Manage templates; save the current project's setup as a template |
-| `pipro migrate` | Move global config per-project: choose keep/local/drop per item, get a template of the moved items, global config is slimmed (after a backup) |
-| `pipro migrate --undo` | Restore the latest migration backup |
+| `pipro` | Set up (or update) the current directory's `.pi/` config |
+| `pipro <dir>` | Same, targeting `<dir>` instead of the current directory (created if missing) |
+| `pipro migrate` | Move global pi config into a per-project preset: choose keep/local/drop per item, global config is slimmed (after a backup) |
+| `pipro undo` | Restore the latest migration backup, non-interactively |
+
+## A flow, start to finish
+
+Running `pipro` in a fresh project walks a single sequence of steps. The `┌  pipro · <step>` header renders once at the top of the screen; each step you've answered collapses to a `◇` line pinned underneath it, so by the time you reach review you see the whole run in one frame:
+
+```
+┌  pipro · review
+◇  import  · imported 4 items
+◇  picks  · 2 selected
+◇  defaults  · keep global
+│  + install pi-subagents
+│  + add-mcp wigolo
+◆  Apply these changes?  yes no  ·  y apply · s save as preset · n cancel
+```
+
+Applying hands off to the receipt, which renders on its own (no history lines — it's the very last thing on screen):
+
+```
+┌  pipro · receipt
+✓ install pi-subagents
+✓ add-mcp wigolo
+my-app ready — run `pi` inside it.
+```
+
+In the picker, type `/` to filter by name, and use `f` to toggle a favourite, `e` to edit a name/description, or `d` to remove an entry from your collection, right from the list. On later runs in the same project, pipro pre-checks whatever's already installed — tick to add, untick to remove.
+
+If you have saved presets, pipro offers to start from one before opening the picker; presets can be saved from the review screen (`s`) and deleted from the preset list.
 
 ## How it works
 
 - **Packages** are installed/removed by delegating to the real pi CLI (`pi install -l -a`, `pi remove -l -a`) — pipro never re-implements pi's package handling.
-- **MCP servers** are written to the project's `.pi/mcp.json` (pi project override; key = catalog entry id).
+- **MCP servers** are written to the project's `.pi/mcp.json` (pi project override; key = collection entry id).
 - **Assets** (harvested files) are copied from `~/.pi/pipro/library/` into the project's `.pi/`; a manifest (`.pi/.pipro.json`) tracks exactly which files pipro owns, so removal is precise and your own files are never touched.
 - **Settings** (default provider/model/thinking level) merge into `.pi/settings.json`, preserving anything else in the file.
 - Anything in a project pipro doesn't recognize is shown as *unmanaged* and never removed.
@@ -39,7 +62,7 @@ On first run pipro offers to import your current global pi packages and MCP serv
 
 ```
 ~/.pi/pipro/
-├── catalog.json      # entries: {id, type: package|mcp|asset, name, description, categories, favourite, …}
+├── catalog.json      # your collection: {id, type: package|mcp|asset, name, description, categories, favourite, …}
 ├── templates.json    # named presets: entry ids + optional model defaults
 ├── library/          # harvested asset files
 └── backups/          # taken automatically before every migration
@@ -50,7 +73,7 @@ Both JSON files are human-editable; pipro validates on load and tells you exactl
 ## Safety
 
 - Every flow ends in a review screen showing the exact commands and file writes before anything happens.
-- `pipro migrate` backs up `settings.json` + `mcp.json` first; `pipro migrate --undo` restores.
+- `pipro migrate` backs up `settings.json` + `mcp.json` first; `pipro undo` restores the latest backup.
 - Package installs pass `--approve` scoped to that single pi command (you asked for the install, after all). Review third-party package code before installing — pi packages run with full system access.
 
 ## Development
