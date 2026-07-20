@@ -116,3 +116,21 @@ describe("harvestCandidate", () => {
     expect(fs.readFileSync(copied, "utf8")).toBe("export const x = 1\n");
   });
 });
+
+describe("harvest covers every resource type", () => {
+  it("finds candidates in extensions, skills, prompts, agents, and themes", () => {
+    const pi = path.join(ctx.projectDir, ".pi");
+    fs.mkdirSync(path.join(pi, "extensions"), { recursive: true });
+    fs.writeFileSync(path.join(pi, "extensions", "e.ts"), "");
+    fs.mkdirSync(path.join(pi, "skills", "s"), { recursive: true });
+    fs.writeFileSync(path.join(pi, "skills", "s", "SKILL.md"), "# s");
+    fs.mkdirSync(path.join(pi, "prompts"), { recursive: true });
+    fs.writeFileSync(path.join(pi, "prompts", "p.md"), "");
+    fs.mkdirSync(path.join(pi, "agents"), { recursive: true });
+    fs.writeFileSync(path.join(pi, "agents", "a.md"), "");
+    fs.mkdirSync(path.join(pi, "themes"), { recursive: true });
+    fs.writeFileSync(path.join(pi, "themes", "t.json"), "{}");
+    const dirs = findHarvestCandidates(ctx.projectDir).map((c) => c.resourceDir).sort();
+    expect(dirs).toEqual(["agents", "extensions", "prompts", "skills", "themes"]);
+  });
+});

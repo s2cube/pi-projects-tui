@@ -10,7 +10,9 @@ import { undoMigration } from "./core/migrate.js";
 import { ConfigError } from "./core/store.js";
 import { Flow } from "./tui/screens/Flow.js";
 import { MigrateFlow } from "./tui/screens/MigrateFlow.js";
-const VERSION = "0.2.0";
+import { createRequire } from "node:module";
+const VERSION = createRequire(import.meta.url)("../package.json")
+    .version;
 const HELP = `pipro ${VERSION} — pi project config manager
 
 Usage:
