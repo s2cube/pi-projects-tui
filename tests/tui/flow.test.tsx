@@ -25,6 +25,7 @@ async function skipSaveOffer(
   stdin: { write: (s: string) => void },
 ) {
   await waitFor(() => (lastFrame() ?? "").includes("Save this selection"));
+  await tick(); // settle: let Ink attach the ConfirmLine's input handler
   stdin.write("n");
 }
 
