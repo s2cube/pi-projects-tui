@@ -25,24 +25,21 @@ On first run pipro offers to import your current global pi packages and MCP serv
 
 ## A flow, start to finish
 
-Running `pipro` in a fresh project walks a single sequence of steps, each one collapsing to a line of output when you're done — like a `create-next-app` transcript:
+Running `pipro` in a fresh project walks a single sequence of steps. The `┌  pipro · <step>` header renders once at the top of the screen; each step you've answered collapses to a `◇` line pinned underneath it, so by the time you reach review you see the whole run in one frame:
 
 ```
-┌  pipro · import
-│  Found 4 items in your global pi config.
-◇  import  · imported 4 items
-
-┌  pipro · picker
-◇  picker  · pi-subagents, wigolo
-
-┌  pipro · defaults
-◇  defaults  · keep global (openai-codex / gpt-5.6-sol / high)
-
 ┌  pipro · review
+◇  import  · imported 4 items
+◇  picks  · 2 selected
+◇  defaults  · keep global
 │  + install pi-subagents
 │  + add-mcp wigolo
-◇  review  · applying
+◆  Apply these changes?  yes no  ·  y apply · s save as preset · n cancel
+```
 
+Applying hands off to the receipt, which renders on its own (no history lines — it's the very last thing on screen):
+
+```
 ┌  pipro · receipt
 ✓ install pi-subagents
 ✓ add-mcp wigolo

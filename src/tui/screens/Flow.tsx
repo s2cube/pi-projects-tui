@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Text, useInput } from "ink";
 import fs from "node:fs";
 import path from "node:path";
@@ -32,7 +32,7 @@ import { loadPrefs, savePrefs, globalDefaults } from "../../core/prefs.js";
 import { searchPiPackages, type NpmSearchResult } from "../../core/npm-search.js";
 import { McpFileSchema, PiSettingsSchema } from "../../core/schemas.js";
 import type { Catalog, CatalogEntry, ProjectSettings, Template, Templates } from "../../core/schemas.js";
-import { StepHeader, ReceiptLine, Gutter } from "../components/steps.js";
+import { StepHeader, StepDone, ReceiptLine, Gutter } from "../components/steps.js";
 import { InlineField } from "../components/InlineField.js";
 import { ConfirmLine } from "../components/ConfirmLine.js";
 import { PlanLines } from "../components/PlanLines.js";
@@ -69,6 +69,7 @@ type Step =
   | { name: "addnew-menu"; checked: string[] }
   | { name: "addnew-npm-query"; checked: string[] }
   | { name: "addnew-npm-results"; checked: string[]; results: NpmSearchResult[] }
+  | { name: "addnew-npm-message"; checked: string[]; message: string; tone: "empty" | "error" }
   | { name: "addnew-manual"; checked: string[] }
   | { name: "defaults"; checked: string[]; presetSettings?: ProjectSettings }
   | { name: "defaults-edit"; checked: string[]; presetSettings?: ProjectSettings }
@@ -128,10 +129,17 @@ function hasGlobalPackages(paths: Paths): boolean {
   }
 }
 
+/** Counts only backup *directories* (each migration's timestamped folder) — aligns
+ * with core/migrate.ts's undoMigration, which filters the same way. A stray file
+ * dropped in backups/ (not a pipro-created backup) must not suppress the tip. */
 function backupsEmpty(paths: Paths): boolean {
   try {
     if (!fs.existsSync(paths.backupsDir)) return true;
-    return fs.readdirSync(paths.backupsDir).length === 0;
+    return (
+      fs
+        .readdirSync(paths.backupsDir)
+        .filter((n) => fs.statSync(path.join(paths.backupsDir, n)).isDirectory()).length === 0
+    );
   } catch {
     return true;
   }
@@ -152,21 +160,38 @@ function Receipt({
   const [showTip, setShowTip] = useState(
     () => !failed && !loadPrefs(paths).migrateHintDismissed && backupsEmpty(paths) && hasGlobalPackages(paths),
   );
+  // Guards onExit against a double-fire from a keypress racing the auto-exit
+  // timer (or two keypresses landing in the same tick).
+  const exitedRef = useRef(false);
+
+  function exitOnce(code: number) {
+    if (exitedRef.current) return;
+    exitedRef.current = true;
+    onExit(code);
+  }
 
   useInput((input) => {
     if (input === "x" && showTip) {
       savePrefs(paths, { ...loadPrefs(paths), migrateHintDismissed: true });
       setShowTip(false);
+      // Chosen behavior: 'x' persists the dismissal and exits immediately
+      // (rather than requiring a second keypress) — the tip's job is done.
+      exitOnce(failed ? 1 : 0);
       return;
     }
-    onExit(failed ? 1 : 0);
+    exitOnce(failed ? 1 : 0);
   });
 
   useEffect(() => {
-    const t = setTimeout(() => onExit(failed ? 1 : 0), 50);
+    // While the tip is showing, do NOT auto-exit — the whole point of the tip
+    // is to give the user a chance to read and dismiss it. Only exit on a
+    // keypress in that case (handled by useInput above). Otherwise, keep the
+    // short auto-exit timer so the receipt behaves like the rest of the flow.
+    if (showTip) return;
+    const t = setTimeout(() => exitOnce(failed ? 1 : 0), 50);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [showTip]);
 
   return (
     <Box flexDirection="column">
@@ -191,23 +216,114 @@ function Receipt({
   );
 }
 
+/** Case-error line for npm search: no results, or a fetch/registry failure. */
+function AddNewMessage({
+  message,
+  tone,
+  onContinue,
+}: {
+  message: string;
+  tone: "empty" | "error";
+  onContinue: () => void;
+}) {
+  useInput(() => onContinue());
+  return (
+    <Gutter>
+      <Text color={tone === "error" ? "red" : undefined} dimColor={tone === "empty"}>
+        {message}
+      </Text>
+    </Gutter>
+  );
+}
+
+/** Manual MCP add field that shows a parse error inline and stays put (rather
+ * than bouncing back to the picker) so the user can fix their input. */
+function AddManualMcp({
+  onSubmit,
+  onCancel,
+}: {
+  /** Returns true on success (caller has already advanced the step). */
+  onSubmit: (value: string) => boolean;
+  onCancel: () => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Box flexDirection="column">
+      <InlineField
+        label="mcpServers JSON, or '<key> <command> [args…]'"
+        onSubmit={(value) => {
+          const ok = onSubmit(value);
+          setError(
+            ok ? null : "Couldn't parse that — paste an mcpServers JSON object or `key command args`.",
+          );
+        }}
+        onCancel={onCancel}
+      />
+      {error ? (
+        <Gutter>
+          <Text color="red">{error}</Text>
+        </Gutter>
+      ) : null}
+    </Box>
+  );
+}
+
+function stepTitle(name: Step["name"]): string {
+  switch (name) {
+    case "import":
+      return "import";
+    case "harvest":
+    case "harvest-name":
+      return "harvest";
+    case "preset":
+    case "preset-delete":
+      return "preset";
+    case "picker":
+      return "picker";
+    case "addnew-menu":
+    case "addnew-npm-query":
+    case "addnew-npm-results":
+    case "addnew-npm-message":
+    case "addnew-manual":
+      return "add new";
+    case "defaults":
+    case "defaults-edit":
+      return "defaults";
+    case "review":
+    case "review-save-name":
+      return "review";
+    case "applying":
+      return "applying";
+    default:
+      return name;
+  }
+}
+
 export function Flow({
   projectDir,
   paths,
   pi,
   env,
+  fetchFn,
   onExit,
 }: {
   projectDir: string;
   paths: Paths;
   pi: PiInfo;
   env?: Record<string, string>;
+  /** Injectable fetch for npm search, defaulting to global fetch. */
+  fetchFn?: typeof fetch;
   onExit: (code: number) => void;
 }) {
   const [catalog, setCatalog] = useState<Catalog>(() => loadCatalog(paths));
   const [templates, setTemplates] = useState<Templates>(() => loadTemplates(paths));
   const [outputLines, setOutputLines] = useState<string[]>([]);
+  const [history, setHistory] = useState<Array<{ label: string; value: string }>>([]);
   const checkedRef = useRef<string[]>([]);
+
+  function pushHistory(label: string, value: string) {
+    setHistory((h) => [...h, { label, value }]);
+  }
 
   function goToPicker(checked: string[], presetSettings?: ProjectSettings) {
     checkedRef.current = checked;
@@ -282,8 +398,10 @@ export function Flow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step.name === "applying" ? step : null]);
 
-  const globalPackageSources = loadGlobalPackageSources(paths);
-  const globalMcpKeys = loadGlobalMcpKeys(paths);
+  // Global pi config isn't touched by this flow (only `pipro migrate` does),
+  // so these only need to be read once per mount rather than on every render.
+  const globalPackageSources = useMemo(() => loadGlobalPackageSources(paths), [paths]);
+  const globalMcpKeys = useMemo(() => loadGlobalMcpKeys(paths), [paths]);
   const pickerItems: PickerEntry[] = catalog.entries.map((e) => ({
     id: e.id,
     name: e.name,
@@ -301,12 +419,35 @@ export function Flow({
             : undefined,
   }));
 
+  // "receipt", "nothing" and "aborted" are self-contained terminal renders.
+  if (step.name === "receipt") {
+    return <Receipt reports={step.reports} projectDir={projectDir} paths={paths} onExit={onExit} />;
+  }
+  if (step.name === "nothing") {
+    return (
+      <ExitSoon onExit={() => onExit(0)}>
+        <Text>Nothing to change.</Text>
+      </ExitSoon>
+    );
+  }
+  if (step.name === "aborted") {
+    return (
+      <ExitSoon onExit={() => onExit(0)}>
+        <Text>Cancelled — nothing changed.</Text>
+      </ExitSoon>
+    );
+  }
+
+  // Every other step collapses to a ◇ history line once answered; the header
+  // renders once at the top, the running history beneath it, and whatever
+  // step is currently active beneath that.
+  let content: React.ReactNode;
+
   switch (step.name) {
     case "import": {
       const seeds = step.seeds;
-      return (
-        <Box flexDirection="column">
-          <StepHeader title="import" />
+      content = (
+        <>
           <Gutter>
             <Text>
               Found {seeds.length} item{seeds.length === 1 ? "" : "s"} in your global pi config.
@@ -324,75 +465,66 @@ export function Flow({
             onYes={() => {
               const next = applySeed(paths, catalog, seeds);
               setCatalog(next);
+              pushHistory("import", `imported ${seeds.length} item${seeds.length === 1 ? "" : "s"}`);
               setStep(nextAfterImport(next));
             }}
             onNo={() => {
               saveCatalog(paths, { entries: [] });
               setCatalog({ entries: [] });
+              pushHistory("import", "skipped");
               setStep(nextAfterImport({ entries: [] }));
             }}
             onEscape={() => setStep({ name: "aborted" })}
           />
-        </Box>
+        </>
       );
+      break;
     }
 
     case "harvest": {
       const candidate = step.candidates[step.index];
-      return (
-        <Box flexDirection="column">
-          <StepHeader title="harvest" />
-          <ConfirmLine
-            label={`You created ${candidate.relPath} here. Save it to your collection?`}
-            onYes={() =>
-              setStep({
-                name: "harvest-name",
-                candidates: step.candidates,
-                index: step.index,
-                freshIds: step.freshIds,
-              })
-            }
-            onNo={() =>
-              afterHarvestCandidate(step.candidates, step.index, step.freshIds, catalog)
-            }
-          />
-        </Box>
+      content = (
+        <ConfirmLine
+          label={`You created ${candidate.relPath} here. Save it to your collection?`}
+          onYes={() =>
+            setStep({
+              name: "harvest-name",
+              candidates: step.candidates,
+              index: step.index,
+              freshIds: step.freshIds,
+            })
+          }
+          onNo={() => afterHarvestCandidate(step.candidates, step.index, step.freshIds, catalog)}
+        />
       );
+      break;
     }
 
     case "harvest-name": {
       const candidate = step.candidates[step.index];
-      return (
-        <Box flexDirection="column">
-          <StepHeader title="harvest" />
-          <InlineField
-            label="name"
-            initial={suggestId(candidate.relPath)}
-            onSubmit={(value) => {
-              const name = value.trim() || suggestId(candidate.relPath);
-              const id = slug(name);
-              const { catalog: next, entry } = harvestCandidate(
-                projectDir,
-                candidate,
-                { id, name, description: "", categories: [candidate.resourceDir], favourite: false },
-                paths,
-                catalog,
-              );
-              saveCatalog(paths, next);
-              setCatalog(next);
-              afterHarvestCandidate(
-                step.candidates,
-                step.index,
-                [...step.freshIds, entry.id],
-                next,
-              );
-            }}
-            onCancel={() =>
-              afterHarvestCandidate(step.candidates, step.index, step.freshIds, catalog)
-            }
-          />
-        </Box>
+      content = (
+        <InlineField
+          label="name"
+          initial={suggestId(candidate.relPath)}
+          onSubmit={(value) => {
+            const name = value.trim() || suggestId(candidate.relPath);
+            const id = slug(name);
+            const { catalog: next, entry } = harvestCandidate(
+              projectDir,
+              candidate,
+              { id, name, description: "", categories: [candidate.resourceDir], favourite: false },
+              paths,
+              catalog,
+            );
+            saveCatalog(paths, next);
+            setCatalog(next);
+            pushHistory("harvest", `saved ${name}`);
+            afterHarvestCandidate(step.candidates, step.index, [...step.freshIds, entry.id], next);
+          }}
+          onCancel={() => afterHarvestCandidate(step.candidates, step.index, step.freshIds, catalog)}
+        />
       );
+      break;
     }
 
     case "preset": {
@@ -404,7 +536,7 @@ export function Flow({
           description: t.description || `${t.entries.length} entries`,
         })),
       ];
-      return (
+      content = (
         <Menu
           title="Start from a preset?"
           items={items}
@@ -412,10 +544,12 @@ export function Flow({
             if (id === "__fresh__") {
               const state = readProjectState(projectDir);
               const match = matchProjectToCatalog(catalog, state);
+              pushHistory("preset", "fresh pick");
               goToPicker([...new Set([...match.checkedIds, ...step.freshIds])]);
               return;
             }
             const preset = step.templates.find((t) => t.id === id)!;
+            pushHistory("preset", preset.name);
             goToPicker([...new Set([...preset.entries, ...step.freshIds])], preset.settings);
           }}
           onCancel={() => setStep({ name: "aborted" })}
@@ -424,11 +558,12 @@ export function Flow({
           }
         />
       );
+      break;
     }
 
     case "preset-delete": {
       const t = step.templates.find((x) => x.id === step.id);
-      return (
+      content = (
         <ConfirmLine
           label={`Delete preset "${t?.name ?? step.id}"?`}
           onYes={() => {
@@ -440,18 +575,20 @@ export function Flow({
           onNo={() => setStep({ name: "preset", templates: step.templates, freshIds: step.freshIds })}
         />
       );
+      break;
     }
 
     case "picker": {
-      return (
+      content = (
         <Picker
           title=""
           items={pickerItems}
           initialChecked={step.checked}
           onChange={(ids) => (checkedRef.current = ids)}
-          onSubmit={(ids) =>
-            setStep({ name: "defaults", checked: ids, presetSettings: step.presetSettings })
-          }
+          onSubmit={(ids) => {
+            pushHistory("picks", `${ids.length} selected`);
+            setStep({ name: "defaults", checked: ids, presetSettings: step.presetSettings });
+          }}
           onCancel={() => setStep({ name: "aborted" })}
           onToggleFavourite={(id) => {
             const entry = catalog.entries.find((e) => e.id === id);
@@ -475,10 +612,11 @@ export function Flow({
           onAddNew={() => setStep({ name: "addnew-menu", checked: checkedRef.current })}
         />
       );
+      break;
     }
 
     case "addnew-menu": {
-      return (
+      content = (
         <Menu
           title="Add something new"
           items={[
@@ -494,27 +632,54 @@ export function Flow({
           onCancel={() => goToPicker(step.checked)}
         />
       );
+      break;
     }
 
     case "addnew-npm-query": {
-      return (
+      content = (
         <InlineField
           label="search npm"
           onSubmit={async (q) => {
             try {
-              const results = await searchPiPackages(q);
+              const results = await searchPiPackages(q, fetchFn);
+              if (results.length === 0) {
+                setStep({
+                  name: "addnew-npm-message",
+                  checked: step.checked,
+                  message: `No packages found for '${q}'.`,
+                  tone: "empty",
+                });
+                return;
+              }
               setStep({ name: "addnew-npm-results", checked: step.checked, results });
-            } catch {
-              setStep({ name: "addnew-menu", checked: step.checked });
+            } catch (err) {
+              setStep({
+                name: "addnew-npm-message",
+                checked: step.checked,
+                message: (err as Error).message,
+                tone: "error",
+              });
             }
           }}
           onCancel={() => goToPicker(step.checked)}
         />
       );
+      break;
+    }
+
+    case "addnew-npm-message": {
+      content = (
+        <AddNewMessage
+          message={step.message}
+          tone={step.tone}
+          onContinue={() => setStep({ name: "addnew-menu", checked: step.checked })}
+        />
+      );
+      break;
     }
 
     case "addnew-npm-results": {
-      return (
+      content = (
         <Menu
           title="Results"
           items={step.results.map((r) => ({ id: r.name, label: r.name, description: r.description }))}
@@ -539,21 +704,26 @@ export function Flow({
           onCancel={() => setStep({ name: "addnew-menu", checked: step.checked })}
         />
       );
+      break;
     }
 
     case "addnew-manual": {
-      return (
-        <InlineField
-          label="mcpServers JSON, or '<key> <command> [args…]'"
+      content = (
+        <AddManualMcp
           onSubmit={(value) => {
             const trimmed = value.trim();
-            if (!trimmed) return goToPicker(step.checked);
+            if (!trimmed) {
+              goToPicker(step.checked);
+              return true;
+            }
             try {
               let next = catalog;
               const newIds: string[] = [];
               if (trimmed.startsWith("{")) {
                 const parsed = McpFileSchema.parse(JSON.parse(trimmed));
-                for (const [key, config] of Object.entries(parsed.mcpServers)) {
+                const entries = Object.entries(parsed.mcpServers);
+                if (entries.length === 0) throw new Error("no mcpServers entries");
+                for (const [key, config] of entries) {
                   const id = key.toLowerCase();
                   next = upsertEntry(next, {
                     id,
@@ -568,6 +738,7 @@ export function Flow({
                 }
               } else {
                 const [key, command, ...args] = trimmed.split(/\s+/);
+                if (!key || !command) throw new Error("expected '<key> <command> [args…]'");
                 const id = key.toLowerCase();
                 next = upsertEntry(next, {
                   id,
@@ -583,13 +754,15 @@ export function Flow({
               saveCatalog(paths, next);
               setCatalog(next);
               goToPicker([...new Set([...step.checked, ...newIds])]);
+              return true;
             } catch {
-              goToPicker(step.checked);
+              return false;
             }
           }}
           onCancel={() => goToPicker(step.checked)}
         />
       );
+      break;
     }
 
     case "defaults": {
@@ -600,27 +773,37 @@ export function Flow({
         : "Model defaults · keep global (none set)";
       const openEdit = () =>
         setStep({ name: "defaults-edit", checked: step.checked, presetSettings: step.presetSettings });
-      return (
+      content = (
         <ConfirmLine
           label={label}
           yesHint="enter keep"
           noHint="e edit"
-          onYes={() => goToReview(step.checked, {})}
+          onYes={() => {
+            pushHistory("defaults", "keep global");
+            goToReview(step.checked, {});
+          }}
           onNo={openEdit}
           onEscape={() => setStep({ name: "aborted" })}
           extraKeys={{ e: openEdit }}
         />
       );
+      break;
     }
 
     case "defaults-edit": {
-      return (
+      content = (
         <SettingsForm
           initial={step.presetSettings ?? {}}
-          onDone={(settings) => goToReview(step.checked, settings)}
+          onDone={(settings) => {
+            const summary =
+              `${settings.defaultProvider ?? "-"} / ${settings.defaultModel ?? "-"} / ${settings.defaultThinkingLevel ?? "-"}`;
+            pushHistory("defaults", summary);
+            goToReview(step.checked, settings);
+          }}
           onCancel={() => setStep({ name: "aborted" })}
         />
       );
+      break;
     }
 
     case "review": {
@@ -633,12 +816,12 @@ export function Flow({
         match.unmanaged.packages.length > 0 || match.unmanaged.mcpKeys.length > 0
           ? ["unrecognized files are never touched"]
           : [];
-      return (
-        <Box flexDirection="column">
-          <StepHeader title="review" />
+      content = (
+        <>
           <PlanLines adds={adds} removes={removes} notes={notes} />
           <ConfirmLine
             label="Apply these changes?"
+            hint="y apply · s save as preset · n cancel"
             extraKeys={{
               s: () =>
                 setStep({
@@ -651,12 +834,13 @@ export function Flow({
             onYes={() => setStep({ name: "applying", plan: step.plan })}
             onNo={() => setStep({ name: "aborted" })}
           />
-        </Box>
+        </>
       );
+      break;
     }
 
     case "review-save-name": {
-      return (
+      content = (
         <InlineField
           label="preset name"
           onSubmit={(name) => {
@@ -680,39 +864,30 @@ export function Flow({
           }
         />
       );
+      break;
     }
 
     case "applying": {
-      return (
-        <Box flexDirection="column">
-          <StepHeader title="applying" />
+      content = (
+        <>
           {outputLines.map((line, i) => (
             <Gutter key={i}>
               <Text dimColor>{line}</Text>
             </Gutter>
           ))}
-        </Box>
+        </>
       );
-    }
-
-    case "receipt": {
-      return <Receipt reports={step.reports} projectDir={projectDir} paths={paths} onExit={onExit} />;
-    }
-
-    case "nothing": {
-      return (
-        <ExitSoon onExit={() => onExit(0)}>
-          <Text>Nothing to change.</Text>
-        </ExitSoon>
-      );
-    }
-
-    case "aborted": {
-      return (
-        <ExitSoon onExit={() => onExit(0)}>
-          <Text>Cancelled — nothing changed.</Text>
-        </ExitSoon>
-      );
+      break;
     }
   }
+
+  return (
+    <Box flexDirection="column">
+      <StepHeader title={stepTitle(step.name)} />
+      {history.map((h, i) => (
+        <StepDone key={i} label={h.label} value={h.value} />
+      ))}
+      {content}
+    </Box>
+  );
 }

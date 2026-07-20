@@ -11,7 +11,7 @@ import {
   type MigratePlan,
 } from "../../core/migrate.js";
 import { loadCatalog, loadTemplates } from "../../core/store.js";
-import { StepHeader, ReceiptLine, Gutter } from "../components/steps.js";
+import { StepHeader, StepDone, ReceiptLine, Gutter } from "../components/steps.js";
 import { InlineField } from "../components/InlineField.js";
 import { ConfirmLine } from "../components/ConfirmLine.js";
 import { PlanLines } from "../components/PlanLines.js";
@@ -89,6 +89,11 @@ export function MigrateFlow({
     items.length === 0 ? { name: "nothing" } : { name: "choose" },
   );
   const [outputLines, setOutputLines] = useState<string[]>([]);
+  const [history, setHistory] = useState<Array<{ label: string; value: string }>>([]);
+
+  function pushHistory(label: string, value: string) {
+    setHistory((h) => [...h, { label, value }]);
+  }
 
   useInput(
     (input, key) => {
@@ -100,8 +105,13 @@ export function MigrateFlow({
             i === cursor ? CYCLE[(CYCLE.indexOf(choice) + 1) % CYCLE.length] : choice,
           ),
         );
-      else if (key.return) setStep({ name: "name", choices });
-      else if (key.escape) setStep({ name: "aborted" });
+      else if (key.return) {
+        const local = choices.filter((c) => c === "local").length;
+        const drop = choices.filter((c) => c === "drop").length;
+        const keep = choices.filter((c) => c === "keep").length;
+        pushHistory("choices", `${local} local, ${drop} drop, ${keep} keep`);
+        setStep({ name: "name", choices });
+      } else if (key.escape) setStep({ name: "aborted" });
     },
     { isActive: step.name === "choose" },
   );
@@ -128,6 +138,8 @@ export function MigrateFlow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step.name === "applying" ? step : null]);
 
+  // "receipt", "nothing" and "aborted" are self-contained terminal renders
+  // (receipt keeps its own header, per the redesign's "keep receipts as-is").
   switch (step.name) {
     case "nothing": {
       return (
@@ -145,10 +157,19 @@ export function MigrateFlow({
       );
     }
 
+    case "receipt": {
+      return <Receipt backupDir={step.backupDir} failures={step.failures} onExit={onExit} />;
+    }
+  }
+
+  // Every other step collapses to a ◇ history line once answered; the ◆-style
+  // header renders once at the top, with the running history beneath it and
+  // whatever step is currently active beneath that.
+  let content: React.ReactNode;
+  switch (step.name) {
     case "choose": {
-      return (
-        <Box flexDirection="column">
-          <StepHeader title="migrate" />
+      content = (
+        <>
           <Gutter>
             <Text dimColor>space cycles keep/local/drop · enter continue · esc cancel</Text>
           </Gutter>
@@ -166,29 +187,29 @@ export function MigrateFlow({
               </Text>
             </Box>
           ))}
-        </Box>
+        </>
       );
+      break;
     }
 
     case "name": {
-      return (
-        <Box flexDirection="column">
-          <StepHeader title="migrate" />
-          <InlineField
-            label="Preset name"
-            initial="my-defaults"
-            onSubmit={(value) => {
-              const templateName = value.trim() || "my-defaults";
-              const plan: MigratePlan = {
-                templateName,
-                items: items.map((item, i) => ({ ...item, choice: step.choices[i] })),
-              };
-              setStep({ name: "review", plan });
-            }}
-            onCancel={() => setStep({ name: "choose" })}
-          />
-        </Box>
+      content = (
+        <InlineField
+          label="Preset name"
+          initial="my-defaults"
+          onSubmit={(value) => {
+            const templateName = value.trim() || "my-defaults";
+            pushHistory("preset", templateName);
+            const plan: MigratePlan = {
+              templateName,
+              items: items.map((item, i) => ({ ...item, choice: step.choices[i] })),
+            };
+            setStep({ name: "review", plan });
+          }}
+          onCancel={() => setStep({ name: "choose" })}
+        />
       );
+      break;
     }
 
     case "review": {
@@ -207,9 +228,8 @@ export function MigrateFlow({
         `preset "${preview.template.name}" ← ${preview.template.entries.join(", ") || "(empty)"}`,
       ];
       const notes = ["backup taken first", "undo anytime: pipro undo"];
-      return (
-        <Box flexDirection="column">
-          <StepHeader title="review" />
+      content = (
+        <>
           <PlanLines adds={adds} removes={removes} notes={notes} />
           <ConfirmLine
             label="Apply this migration?"
@@ -217,25 +237,33 @@ export function MigrateFlow({
             onNo={() => setStep({ name: "aborted" })}
             onEscape={() => setStep({ name: "aborted" })}
           />
-        </Box>
+        </>
       );
+      break;
     }
 
     case "applying": {
-      return (
-        <Box flexDirection="column">
-          <StepHeader title="applying" />
+      content = (
+        <>
           {outputLines.map((line, i) => (
             <Gutter key={i}>
               <Text dimColor>{line}</Text>
             </Gutter>
           ))}
-        </Box>
+        </>
       );
-    }
-
-    case "receipt": {
-      return <Receipt backupDir={step.backupDir} failures={step.failures} onExit={onExit} />;
+      break;
     }
   }
+
+  const title = step.name === "review" ? "review" : "migrate";
+  return (
+    <Box flexDirection="column">
+      <StepHeader title={title} />
+      {history.map((h, i) => (
+        <StepDone key={i} label={h.label} value={h.value} />
+      ))}
+      {content}
+    </Box>
+  );
 }

@@ -140,6 +140,11 @@ describe("Flow", () => {
     await tick();
     expect(lastFrame()).toContain("Install package npm:alpha");
     expect(lastFrame()).toContain("wigolo");
+    // the picker step has collapsed to a ◇ history line, still visible at review
+    expect(lastFrame()).toContain("◇");
+    expect(lastFrame()).toContain("picks");
+    expect(lastFrame()).toContain("2 selected");
+    expect(lastFrame()).toContain("y apply · s save as preset · n cancel");
     stdin.write("y"); // apply
     await waitFor(() => exitCode !== null);
     expect(exitCode).toBe(0);
@@ -336,6 +341,9 @@ describe("Flow", () => {
     stdin.write("\r"); // skip thinking
     await tick();
     expect(lastFrame()).toContain("defaults");
+    // the defaults step has collapsed to a ◇ history line, visible at review
+    expect(lastFrame()).toContain("◇");
+    expect(lastFrame()).toContain("- / my-model / -");
     stdin.write("y"); // apply
     await waitFor(() => exitCode !== null);
     expect(exitCode).toBe(0);
@@ -412,6 +420,162 @@ describe("Flow", () => {
     expect(mcp.mcpServers["test-mcp"]).toBeTruthy();
   });
 
+  it("shows a parse error for invalid manual-MCP input and stays on the field", async () => {
+    saveCatalog(ctx.paths, fixtureCatalog(ctx.paths));
+    const { lastFrame, stdin } = render(
+      <Flow projectDir={ctx.projectDir} paths={ctx.paths} pi={piInfo()} env={fake.env} onExit={() => {}} />,
+    );
+    await tick();
+    stdin.write(DOWN);
+    await tick();
+    stdin.write(DOWN);
+    await tick();
+    stdin.write(DOWN);
+    await tick();
+    stdin.write(DOWN); // -> add-new row
+    await tick();
+    stdin.write("\r"); // onAddNew
+    await tick();
+    stdin.write(DOWN); // search npm -> manual MCP server
+    await tick();
+    stdin.write("\r");
+    await tick();
+    stdin.write("not-json-and-only-one-word"); // neither '{' JSON nor 'key command'
+    await tick();
+    stdin.write("\r");
+    await tick();
+    expect(lastFrame()).toContain(
+      "Couldn't parse that — paste an mcpServers JSON object or `key command args`.",
+    );
+    // stays on the field: the typed (invalid) text is still there, not bounced
+    // back to the picker or the addnew menu.
+    expect(lastFrame()).toContain("not-json-and-only-one-word");
+    expect(lastFrame()).toContain("mcpServers JSON");
+  });
+
+  it("npm search with results: selecting one checks it and lands it in the catalog", async () => {
+    saveCatalog(ctx.paths, fixtureCatalog(ctx.paths));
+    const fetchFn = (async () =>
+      ({
+        ok: true,
+        json: async () => ({
+          objects: [
+            { package: { name: "cool-pkg", description: "A cool package", version: "1.0.0", date: "" } },
+          ],
+        }),
+      }) as unknown as Response) as unknown as typeof fetch;
+    const { lastFrame, stdin } = render(
+      <Flow
+        projectDir={ctx.projectDir}
+        paths={ctx.paths}
+        pi={piInfo()}
+        env={fake.env}
+        fetchFn={fetchFn}
+        onExit={() => {}}
+      />,
+    );
+    await tick();
+    stdin.write(DOWN);
+    await tick();
+    stdin.write(DOWN);
+    await tick();
+    stdin.write(DOWN);
+    await tick();
+    stdin.write(DOWN); // -> add-new row
+    await tick();
+    stdin.write("\r"); // onAddNew, "search npm" is the first item
+    await tick();
+    stdin.write("\r"); // select "search npm"
+    await tick();
+    stdin.write("cool");
+    await tick();
+    stdin.write("\r"); // submit query
+    await tick();
+    expect(lastFrame()).toContain("cool-pkg");
+    stdin.write("\r"); // select the first (only) result
+    await tick();
+    expect(lastFrame()).toContain("[x]");
+    const catalog = loadCatalog(ctx.paths);
+    const entry = catalog.entries.find((e) => e.source === "npm:cool-pkg");
+    expect(entry).toBeTruthy();
+    expect(entry?.name).toBe("cool-pkg");
+  });
+
+  it("npm search with zero results shows a message and returns to the addnew menu without crashing", async () => {
+    saveCatalog(ctx.paths, fixtureCatalog(ctx.paths));
+    const fetchFn = (async () =>
+      ({ ok: true, json: async () => ({ objects: [] }) }) as unknown as Response) as unknown as typeof fetch;
+    const { lastFrame, stdin } = render(
+      <Flow
+        projectDir={ctx.projectDir}
+        paths={ctx.paths}
+        pi={piInfo()}
+        env={fake.env}
+        fetchFn={fetchFn}
+        onExit={() => {}}
+      />,
+    );
+    await tick();
+    stdin.write(DOWN);
+    await tick();
+    stdin.write(DOWN);
+    await tick();
+    stdin.write(DOWN);
+    await tick();
+    stdin.write(DOWN); // -> add-new row
+    await tick();
+    stdin.write("\r"); // onAddNew
+    await tick();
+    stdin.write("\r"); // select "search npm"
+    await tick();
+    stdin.write("nonexistent-thing");
+    await tick();
+    stdin.write("\r"); // submit query — no crash on empty results
+    await tick();
+    expect(lastFrame()).toContain("No packages found for 'nonexistent-thing'.");
+    stdin.write("q"); // any key returns to the addnew menu
+    await tick();
+    expect(lastFrame()).toContain("Add something new");
+  });
+
+  it("npm search failure shows the error message (not a crash) and returns to the addnew menu", async () => {
+    saveCatalog(ctx.paths, fixtureCatalog(ctx.paths));
+    const fetchFn = (async () => {
+      throw new Error("network down");
+    }) as unknown as typeof fetch;
+    const { lastFrame, stdin } = render(
+      <Flow
+        projectDir={ctx.projectDir}
+        paths={ctx.paths}
+        pi={piInfo()}
+        env={fake.env}
+        fetchFn={fetchFn}
+        onExit={() => {}}
+      />,
+    );
+    await tick();
+    stdin.write(DOWN);
+    await tick();
+    stdin.write(DOWN);
+    await tick();
+    stdin.write(DOWN);
+    await tick();
+    stdin.write(DOWN); // -> add-new row
+    await tick();
+    stdin.write("\r"); // onAddNew
+    await tick();
+    stdin.write("\r"); // select "search npm"
+    await tick();
+    stdin.write("anything");
+    await tick();
+    stdin.write("\r"); // submit query — registry fetch throws
+    await tick();
+    expect(lastFrame()).toContain("Could not reach the npm registry");
+    stdin.write("q"); // any key returns to the addnew menu
+    await tick();
+    expect(lastFrame()).toContain("Add something new");
+  });
+
   it("reports nothing to change when the selection already matches project state", async () => {
     saveCatalog(ctx.paths, fixtureCatalog(ctx.paths));
     let exitCode: number | null = null;
@@ -437,10 +601,10 @@ describe("Flow", () => {
     saveCatalog(ctx.paths, fixtureCatalog(ctx.paths));
     writeJson(ctx.paths.globalSettingsFile, { packages: ["npm:legacy-thing"] });
 
-    async function pickAlphaAndApply(projectDir: string) {
+    async function pickAlphaAndApply(projectDir: string, onExit: (c: number) => void) {
       fs.mkdirSync(projectDir, { recursive: true });
       const handle = render(
-        <Flow projectDir={projectDir} paths={ctx.paths} pi={piInfo()} env={fake.env} onExit={() => {}} />,
+        <Flow projectDir={projectDir} paths={ctx.paths} pi={piInfo()} env={fake.env} onExit={onExit} />,
       );
       await tick();
       handle.stdin.write(DOWN); // my-ext -> wigolo
@@ -458,20 +622,74 @@ describe("Flow", () => {
       return handle;
     }
 
-    // (a) success + global packages present + no backups -> tip shown; 'x' dismisses.
+    // (a) success + global packages present + no backups -> tip shown; onExit
+    // does NOT fire on its own (real unmount semantics: exit is the caller's
+    // job, driven only by a keypress while the tip is up) — no reliance on
+    // stdin writes racing a timer that already fired.
     const dirA = path.join(ctx.root, "a");
-    const handleA = await pickAlphaAndApply(dirA);
+    let exitCodeA: number | null = null;
+    const handleA = await pickAlphaAndApply(dirA, (c) => (exitCodeA = c));
     expect(handleA.lastFrame()).toContain("Tip");
-    handleA.stdin.write("x");
+    await tick(200);
+    expect(exitCodeA).toBeNull(); // tip showing -> no auto-exit
+    handleA.stdin.write("x"); // dismiss: persists the pref, then exits
+    await waitFor(() => exitCodeA !== null);
     const prefs = readJson(path.join(ctx.paths.piproDir, "settings.json"));
     expect(prefs.migrateHintDismissed).toBe(true);
+    expect(exitCodeA).toBe(0);
     handleA.unmount();
 
-    // (b) re-run: dismissed -> no tip.
+    // (b) re-run: dismissed -> no tip, and the short auto-exit timer applies again.
     const dirB = path.join(ctx.root, "b");
-    const handleB = await pickAlphaAndApply(dirB);
+    let exitCodeB: number | null = null;
+    const handleB = await pickAlphaAndApply(dirB, (c) => (exitCodeB = c));
     expect(handleB.lastFrame()).not.toContain("Tip");
+    await waitFor(() => exitCodeB !== null);
+    expect(exitCodeB).toBe(0);
     handleB.unmount();
+  });
+
+  it("keeps the migrate tip visible without auto-exiting; any key exits exactly once", async () => {
+    saveCatalog(ctx.paths, fixtureCatalog(ctx.paths));
+    writeJson(ctx.paths.globalSettingsFile, { packages: ["npm:legacy-thing"] });
+    const dir = path.join(ctx.root, "tip-timing");
+    fs.mkdirSync(dir, { recursive: true });
+    let exitCode: number | null = null;
+    let exitCalls = 0;
+    const handle = render(
+      <Flow
+        projectDir={dir}
+        paths={ctx.paths}
+        pi={piInfo()}
+        env={fake.env}
+        onExit={(c) => {
+          exitCalls += 1;
+          exitCode = c;
+        }}
+      />,
+    );
+    await tick();
+    handle.stdin.write(DOWN); // my-ext -> wigolo
+    await tick();
+    handle.stdin.write(DOWN); // wigolo -> alpha
+    await tick();
+    handle.stdin.write(" "); // check alpha
+    await tick();
+    handle.stdin.write("\r"); // submit picker
+    await tick();
+    handle.stdin.write("\r"); // keep defaults
+    await tick();
+    handle.stdin.write("y"); // apply
+    await waitFor(() => (handle.lastFrame() ?? "").includes("Tip"));
+    expect(exitCode).toBeNull();
+    await tick(200); // no auto-exit while the tip is showing
+    expect(exitCode).toBeNull();
+    handle.stdin.write("q"); // any key (not 'x') exits without touching prefs
+    await waitFor(() => exitCode !== null);
+    expect(exitCode).toBe(0);
+    expect(exitCalls).toBe(1); // exitedRef guard: no double-fire
+    expect(fs.existsSync(path.join(ctx.paths.piproDir, "settings.json"))).toBe(false);
+    handle.unmount();
   });
 
   it("suppresses the migrate tip when a backup directory already has content", async () => {
@@ -479,7 +697,11 @@ describe("Flow", () => {
     const fake2 = makeFakePi(path.join(ctx2.root, "bin"));
     saveCatalog(ctx2.paths, fixtureCatalog(ctx2.paths));
     writeJson(ctx2.paths.globalSettingsFile, { packages: ["npm:legacy-thing"] });
-    fs.writeFileSync(path.join(ctx2.paths.backupsDir, "old-backup.json"), "{}");
+    // A realistic backup: applyMigration creates a timestamped *directory*
+    // under backups/ — backupsEmpty() only counts directories (matching
+    // core/migrate.ts's undoMigration), so the fixture must be a directory too.
+    fs.mkdirSync(path.join(ctx2.paths.backupsDir, "old-backup"), { recursive: true });
+    fs.writeFileSync(path.join(ctx2.paths.backupsDir, "old-backup", "settings.json"), "{}");
 
     const { lastFrame, stdin } = render(
       <Flow
