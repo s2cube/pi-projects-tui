@@ -1,5 +1,5 @@
 {
-  "name": "pipro",
+  "name": "@skmr/pipro",
   "version": "0.2.0",
   "description": "Per-project config manager and project wizard for the pi coding agent",
   "type": "module",

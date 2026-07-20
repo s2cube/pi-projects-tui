@@ -9,7 +9,7 @@ pi supports global config (`~/.pi/agent/`) and per-project config (`.pi/` in a p
 ## Install
 
 ```bash
-npm install -g pipro                            # from npm (needs Node >= 20 and pi >= 0.80)
+npm install -g @skmr/pipro                            # from npm (needs Node >= 20 and pi >= 0.80)
 npm install -g github:s2cube/pi-projects-tui    # or straight from GitHub
 ```
 
